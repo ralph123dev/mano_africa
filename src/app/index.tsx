@@ -1,15 +1,28 @@
-import { useEffect, useRef } from 'react';
-import { AccessibilityInfo, Animated, Easing, StyleSheet, View } from 'react-native';
+import { useEffect, useState } from 'react';
+import {
+  AccessibilityInfo,
+  Animated,
+  Easing,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 const logo = require('../assets/img/logo.png');
 
 const LOGO_SIZE = 160;
+const BUTTON_DELAY_MS = 3000;
 
 export default function WelcomeScreen() {
-  const logoOpacity = useRef(new Animated.Value(0)).current;
-  const logoScale = useRef(new Animated.Value(0.6)).current;
-  const logoLift = useRef(new Animated.Value(28)).current;
-  const titleOpacity = useRef(new Animated.Value(0)).current;
-  const titleLift = useRef(new Animated.Value(12)).current;
+  const [logoOpacity] = useState(() => new Animated.Value(0));
+  const [logoScale] = useState(() => new Animated.Value(0.6));
+  const [logoLift] = useState(() => new Animated.Value(28));
+  const [titleOpacity] = useState(() => new Animated.Value(0));
+  const [titleLift] = useState(() => new Animated.Value(12));
+  const [buttonOpacity] = useState(() => new Animated.Value(0));
+  const [buttonLift] = useState(() => new Animated.Value(16));
+  const [showButton, setShowButton] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -65,41 +78,95 @@ export default function WelcomeScreen() {
     };
   }, [logoOpacity, logoScale, logoLift, titleOpacity, titleLift]);
 
+  useEffect(() => {
+    const timeout = setTimeout(() => {
+      setShowButton(true);
+      Animated.parallel([
+        Animated.timing(buttonOpacity, {
+          toValue: 1,
+          duration: 350,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(buttonLift, {
+          toValue: 0,
+          duration: 350,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]).start();
+    }, BUTTON_DELAY_MS);
+
+    return () => clearTimeout(timeout);
+  }, [buttonLift, buttonOpacity]);
+
   return (
-    <View style={styles.container}>
-      <Animated.Image
-        source={logo}
-        resizeMode="contain"
-        style={[
-          styles.logo,
-          {
-            opacity: logoOpacity,
-            transform: [{ translateY: logoLift }, { scale: logoScale }],
-          },
-        ]}
-      />
-      <Animated.Text
-        style={[
-          styles.title,
-          { opacity: titleOpacity, transform: [{ translateY: titleLift }] },
-        ]}
-      >
-        Môna Africa
-      </Animated.Text>
-    </View>
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <View style={styles.container}>
+        <View style={styles.brand}>
+          <Animated.Image
+            source={logo}
+            resizeMode="contain"
+            style={[
+              styles.logo,
+              {
+                opacity: logoOpacity,
+                transform: [{ translateY: logoLift }, { scale: logoScale }],
+              },
+            ]}
+          />
+          <Animated.Text
+            style={[
+              styles.title,
+              { opacity: titleOpacity, transform: [{ translateY: titleLift }] },
+            ]}
+          >
+            Môna Africa
+          </Animated.Text>
+        </View>
+
+        {showButton && (
+          <Animated.View
+            style={[
+              styles.buttonContainer,
+              {
+                opacity: buttonOpacity,
+                transform: [{ translateY: buttonLift }],
+              },
+            ]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Continuer"
+              android_ripple={{ color: 'rgba(255, 255, 255, 0.18)' }}
+              style={({ pressed }) => [
+                styles.button,
+                pressed && styles.buttonPressed,
+              ]}
+            >
+              <Text style={styles.buttonText}>Continuer</Text>
+            </Pressable>
+          </Animated.View>
+        )}
+      </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: "#105133",
+    backgroundColor: '#FFFFFF',
   },
   container: {
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#FFFFFF',
+    paddingHorizontal: 24,
+  },
+  brand: {
+    alignItems: 'center',
   },
   logo: {
     width: LOGO_SIZE,
@@ -113,5 +180,27 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     letterSpacing: 0.5,
     color: '#105133',
+  },
+  buttonContainer: {
+    position: 'absolute',
+    left: 24,
+    right: 24,
+    bottom: 24,
+  },
+  button: {
+    minHeight: 52,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 50,
+    backgroundColor: '#105133',
+  },
+  buttonPressed: {
+    opacity: 0.88,
+  },
+  buttonText: {
+    color: '#FFFFFF',
+    fontSize: 17,
+    lineHeight: 22,
+    fontWeight: '700',
   },
 });
