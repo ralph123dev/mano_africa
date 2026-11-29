@@ -1,3 +1,4 @@
+import { router } from 'expo-router';
 import { useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
@@ -11,7 +12,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 const logo = require('../assets/img/logo.png');
 
-const LOGO_SIZE = 160;
+const LOGO_SIZE = 180;
 const BUTTON_DELAY_MS = 3000;
 
 export default function WelcomeScreen() {
@@ -143,6 +144,7 @@ export default function WelcomeScreen() {
                 styles.button,
                 pressed && styles.buttonPressed,
               ]}
+              onPress={() => router.replace('/(tabs)')}
             >
               <Text style={styles.buttonText}>Continuer</Text>
             </Pressable>
@@ -163,7 +165,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#FFFFFF',
-    paddingHorizontal: 24,
+    paddingHorizontal: 24, 
   },
   brand: {
     alignItems: 'center',
