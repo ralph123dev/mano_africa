@@ -31,7 +31,17 @@ yarn-error.*
 *.pem
 
 # local env files
+.env
 .env*.local
+backend/.env
+backend/.env*.local
+
+# backend build & database
+backend/node_modules/
+backend/dist/
+backend/data/
+*.sqlite
+*.db
 
 # typescript
 *.tsbuildinfo

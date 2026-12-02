@@ -1,0 +1,113 @@
+import cors from 'cors';
+import express, { type NextFunction, type Request, type Response } from 'express';
+import helmet from 'helmet';
+import type { DatabaseInstance } from './db/database';
+import { createAuthRouter } from './routes/auth.routes';
+import { createInfobipService, type SendSmsFn } from './services/infobip.service';
+import { createOtpService } from './services/otp.service';
+import { AppError } from './utils/errors';
+
+export interface AppConfig {
+  corsOrigin: string;
+  infobipBaseUrl: string;
+  infobipApiKey: string;
+  infobipSender: string;
+  otpTtlSeconds: number;
+  otpMaxAttempts: number;
+  otpResendCooldownSeconds: number;
+  otpMaxSendsPerHour: number;
+  jwtSecret: string;
+  jwtExpiresIn: string;
+}
+
+export interface CreateAppOptions {
+  db: DatabaseInstance;
+  config: AppConfig;
+  sendSmsOverride?: SendSmsFn;
+  now?: () => number;
+}
+
+export function createApp({ db, config, sendSmsOverride, now }: CreateAppOptions) {
+  const app = express();
+
+  app.set('trust proxy', 1);
+  app.use(helmet());
+
+  const allowedOrigins = config.corsOrigin
+    .split(',')
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+
+  app.use(
+    cors({
+      origin: allowedOrigins.includes('*') ? true : allowedOrigins,
+      methods: ['GET', 'POST', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization'],
+    })
+  );
+
+  app.use(express.json({ limit: '16kb' }));
+
+  const infobipService = createInfobipService({
+    baseUrl: config.infobipBaseUrl,
+    apiKey: config.infobipApiKey,
+    sender: config.infobipSender,
+  });
+
+  const otpService = createOtpService({
+    db,
+    sendSms: sendSmsOverride ?? infobipService.sendSms,
+    config: {
+      otpTtlSeconds: config.otpTtlSeconds,
+      otpMaxAttempts: config.otpMaxAttempts,
+      otpResendCooldownSeconds: config.otpResendCooldownSeconds,
+      otpMaxSendsPerHour: config.otpMaxSendsPerHour,
+      jwtSecret: config.jwtSecret,
+      jwtExpiresIn: config.jwtExpiresIn,
+    },
+    now,
+  });
+
+  app.get('/health', (_req, res) => {
+    res.status(200).json({ status: 'ok' });
+  });
+
+  app.use('/auth', createAuthRouter(otpService));
+
+  app.use((_req, res) => {
+    res.status(404).json({ success: false, message: 'Route introuvable.' });
+  });
+
+  // Middleware global de gestion d'erreurs (aucune fuite de stack, secret ou OTP)
+  app.use((err: unknown, _req: Request, res: Response, _next: NextFunction) => {
+    if (err instanceof AppError) {
+      if (err.retryAfterSeconds !== undefined) {
+        res.setHeader('Retry-After', String(err.retryAfterSeconds));
+      }
+      res.status(err.statusCode).json({
+        success: false,
+        message: err.message,
+        ...(err.retryAfterSeconds !== undefined
+          ? { retryAfterSeconds: err.retryAfterSeconds }
+          : {}),
+      });
+      return;
+    }
+
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({
+        success: false,
+        message: 'Corps JSON invalide.',
+      });
+      return;
+    }
+
+    console.error('[Server] Erreur inattendue:', err instanceof Error ? err.message : 'Unknown');
+    res.status(500).json({
+      success: false,
+      message: 'Une erreur interne est survenue.',
+    });
+  });
+
+  return app;
+}

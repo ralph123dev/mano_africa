@@ -1,17 +1,22 @@
-import { useState } from 'react';
-import {
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
-import { StatusBar } from 'expo-status-bar';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { BlurTargetView, BlurView } from 'expo-blur';
 import { router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import type { ComponentRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import {
+    ActivityIndicator,
+    Animated,
+    Keyboard,
+    KeyboardAvoidingView,
+    Platform,
+    Pressable,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
+import { ApiError, requestOtp } from '../services/authApi';
 
 const COLORS = {
   bg: '#0B3B24',
@@ -19,6 +24,7 @@ const COLORS = {
   goldDisabled: 'rgba(201, 162, 39, 0.45)',
   white: '#FFFFFF',
   muted: '#A8B9AE',
+  error: '#FCA5A5',
   inputText: '#1E2A24',
   inputBorder: '#DDE5E0',
   placeholder: '#9AA8A0',
@@ -41,82 +47,200 @@ function formatPhone(digits: string) {
 
 export default function PhoneScreen() {
   const [digits, setDigits] = useState('');
-  const isValid = /^[26]\d{8}$/.test(digits);
+  const [loading, setLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const blurTarget = useRef<ComponentRef<typeof View> | null>(null);
+  const [sheetOffset] = useState(() => new Animated.Value(360));
+  const [backdropOpacity] = useState(() => new Animated.Value(0));
+  const insets = useSafeAreaInsets();
+  const isValid = /^6\d{8}$/.test(digits);
 
-  const handleSubmit = () => {
-    if (!isValid) return;
-    Keyboard.dismiss();
-    router.push({
-      pathname: '/otp',
-      params: { phone: `${COUNTRY_CODE}${digits}` },
+  useEffect(() => {
+    if (!errorMessage) return;
+
+    sheetOffset.setValue(360);
+    backdropOpacity.setValue(0);
+    Animated.parallel([
+      Animated.spring(sheetOffset, {
+        toValue: 0,
+        damping: 24,
+        stiffness: 220,
+        useNativeDriver: true,
+      }),
+      Animated.timing(backdropOpacity, {
+        toValue: 1,
+        duration: 220,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  }, [backdropOpacity, errorMessage, sheetOffset]);
+
+  const dismissError = () => {
+    if (!errorMessage) return;
+
+    Animated.parallel([
+      Animated.timing(sheetOffset, {
+        toValue: 360,
+        duration: 240,
+        useNativeDriver: true,
+      }),
+      Animated.timing(backdropOpacity, {
+        toValue: 0,
+        duration: 200,
+        useNativeDriver: true,
+      }),
+    ]).start(({ finished }) => {
+      if (finished) setErrorMessage(null);
     });
   };
 
+  const handleSubmit = async () => {
+    if (!isValid || loading) return;
+    Keyboard.dismiss();
+    setErrorMessage(null);
+    setLoading(true);
+
+    const e164Phone = `${COUNTRY_CODE}${digits}`;
+    try {
+      await requestOtp(e164Phone);
+      router.push({
+        pathname: '/otp',
+        params: { phone: e164Phone },
+      });
+    } catch (error) {
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : 'Impossible d’envoyer le code. Veuillez réessayer.';
+      setErrorMessage(message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
   return (
-    <SafeAreaView style={styles.safe}>
-      <StatusBar style="light" />
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
-      >
-        <View style={styles.container}>
-          <View>
-            <Pressable
-              onPress={() => router.back()}
-              hitSlop={12}
-              style={styles.back}
-              accessibilityRole="button"
-              accessibilityLabel="Retour"
-            >
-              <Text style={styles.backIcon}>‹</Text>
-            </Pressable>
-
-            <Text style={styles.title}>{'Votre numéro\nde téléphone'}</Text>
-            <Text style={styles.subtitle}>
-              Nous vous envoyons un code par SMS.
-            </Text>
-
-            <View style={styles.row}>
-              <View style={[styles.field, styles.codeBox]}>
-                <Text style={styles.fieldText}>{COUNTRY_CODE}</Text>
-              </View>
-              <TextInput
-                style={[styles.field, styles.phoneInput]}
-                value={formatPhone(digits)}
-                onChangeText={(text) =>
-                  setDigits(text.replace(/\D/g, '').slice(0, PHONE_LENGTH))
-                }
-                placeholder="6 XX XX XX XX"
-                placeholderTextColor={COLORS.placeholder}
-                keyboardType="number-pad"
-                inputMode="numeric"
-                textContentType="telephoneNumber"
-                autoComplete="tel"
-                maxLength={13}
-                autoFocus
-                returnKeyType="done"
-                onSubmitEditing={handleSubmit}
-                accessibilityLabel="Numéro de téléphone"
-              />
-            </View>
-          </View>
-
-          <Pressable
-            onPress={handleSubmit}
-            disabled={!isValid}
-            style={({ pressed }) => [
-              styles.button,
-              !isValid && styles.buttonDisabled,
-              pressed && styles.buttonPressed,
-            ]}
-            accessibilityRole="button"
-            accessibilityState={{ disabled: !isValid }}
+    <View style={styles.flex}>
+      <BlurTargetView ref={blurTarget} style={styles.flex}>
+        <SafeAreaView style={styles.safe}>
+          <StatusBar style="light" />
+          <KeyboardAvoidingView
+            style={styles.flex}
+            behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
           >
-            <Text style={styles.buttonText}>Recevoir le code</Text>
-          </Pressable>
+            <View style={styles.container}>
+              <View>
+                <Pressable
+                  onPress={() => router.back()}
+                  hitSlop={12}
+                  style={styles.back}
+                  accessibilityRole="button"
+                  accessibilityLabel="Retour"
+                >
+                  <Text style={styles.backIcon}>‹</Text>
+                </Pressable>
+
+                <Text style={styles.title}>{'Votre numéro\nde téléphone'}</Text>
+                <Text style={styles.subtitle}>
+                  Nous vous envoyons un code par SMS.
+                </Text>
+
+                <View style={styles.row}>
+                  <View style={[styles.field, styles.codeBox]}>
+                    <Text style={styles.fieldText}>{COUNTRY_CODE}</Text>
+                  </View>
+                  <TextInput
+                    style={[styles.field, styles.phoneInput]}
+                    value={formatPhone(digits)}
+                    onChangeText={(text) => {
+                      setDigits(text.replace(/\D/g, '').slice(0, PHONE_LENGTH));
+                    }}
+                    placeholder="6 XX XX XX XX"
+                    placeholderTextColor={COLORS.placeholder}
+                    keyboardType="number-pad"
+                    inputMode="numeric"
+                    textContentType="telephoneNumber"
+                    autoComplete="tel"
+                    maxLength={13}
+                    autoFocus
+                    editable={!loading}
+                    returnKeyType="done"
+                    onSubmitEditing={handleSubmit}
+                    accessibilityLabel="Numéro de téléphone"
+                  />
+                </View>
+              </View>
+
+              <Pressable
+                onPress={handleSubmit}
+                disabled={!isValid || loading}
+                style={({ pressed }) => [
+                  styles.button,
+                  (!isValid || loading) && styles.buttonDisabled,
+                  pressed && !loading && styles.buttonPressed,
+                ]}
+                accessibilityRole="button"
+                accessibilityState={{ disabled: !isValid || loading, busy: loading }}
+              >
+                {loading ? (
+                  <ActivityIndicator color={COLORS.bg} />
+                ) : (
+                  <Text style={styles.buttonText}>Recevoir le code</Text>
+                )}
+              </Pressable>
+            </View>
+          </KeyboardAvoidingView>
+        </SafeAreaView>
+      </BlurTargetView>
+
+      {errorMessage ? (
+        <View style={styles.errorOverlay}>
+          <Animated.View
+            pointerEvents="none"
+            style={[StyleSheet.absoluteFill, { opacity: backdropOpacity }]}
+          >
+            <BlurView
+              blurTarget={blurTarget}
+              blurMethod={Platform.OS === 'android' ? 'dimezisBlurView' : undefined}
+              intensity={24}
+              tint="dark"
+              style={StyleSheet.absoluteFill}
+            />
+            <View style={styles.scrim} />
+          </Animated.View>
+          <Pressable
+            style={StyleSheet.absoluteFill}
+            onPress={dismissError}
+            accessibilityRole="button"
+            accessibilityLabel="Fermer le message d’erreur"
+          />
+          <Animated.View
+            accessibilityViewIsModal
+            style={[
+              styles.sheet,
+              { paddingBottom: Math.max(insets.bottom, 28) },
+              { transform: [{ translateY: sheetOffset }] },
+            ]}
+          >
+            <View style={styles.sheetHandle} />
+            <View style={styles.sheetHeader}>
+              <Text style={styles.sheetTitle}>Une erreur est survenue</Text>
+              <Pressable
+                onPress={dismissError}
+                hitSlop={8}
+                style={styles.closeButton}
+                accessibilityRole="button"
+                accessibilityLabel="Fermer"
+              >
+                <Text style={styles.closeIcon}>×</Text>
+              </Pressable>
+            </View>
+            <Text accessibilityRole="alert" style={styles.sheetMessage}>
+              {errorMessage}
+            </Text>
+          </Animated.View>
         </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+      ) : null}
+    </View>
   );
 }
 
@@ -192,5 +316,65 @@ const styles = StyleSheet.create({
     fontSize: 17,
     fontWeight: '700',
     color: COLORS.bg,
+  },
+  errorOverlay: {
+    ...StyleSheet.absoluteFill,
+    justifyContent: 'flex-end',
+  },
+  scrim: {
+    ...StyleSheet.absoluteFill,
+    backgroundColor: 'rgba(0, 0, 0, 0.26)',
+  },
+  sheet: {
+    paddingHorizontal: 24,
+    paddingTop: 12,
+    borderTopLeftRadius: 26,
+    borderTopRightRadius: 26,
+    backgroundColor: COLORS.white,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.16,
+    shadowRadius: 18,
+    elevation: 18,
+  },
+  sheetHandle: {
+    width: 38,
+    height: 4,
+    marginBottom: 18,
+    borderRadius: 2,
+    alignSelf: 'center',
+    backgroundColor: '#D5DDD8',
+  },
+  sheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sheetTitle: {
+    flex: 1,
+    color: COLORS.bg,
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  closeButton: {
+    width: 32,
+    height: 32,
+    marginLeft: 12,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: '#EEF2EF',
+  },
+  closeIcon: {
+    marginTop: -2,
+    color: '#526057',
+    fontSize: 24,
+    lineHeight: 28,
+  },
+  sheetMessage: {
+    marginTop: 12,
+    color: '#56635B',
+    fontSize: 15,
+    lineHeight: 22,
   },
 });

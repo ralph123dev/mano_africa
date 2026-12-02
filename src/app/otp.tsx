@@ -1,5 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Keyboard,
   KeyboardAvoidingView,
   Platform,
@@ -12,6 +13,8 @@ import {
 import { router, useLocalSearchParams } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { ApiError, resendOtp, verifyOtp } from '../services/authApi';
+import { saveAuthSession } from '../services/authStorage';
 
 const COLORS = {
   bg: '#0B3B24',
@@ -19,23 +22,78 @@ const COLORS = {
   goldDisabled: 'rgba(201, 162, 39, 0.45)',
   white: '#FFFFFF',
   muted: '#A8B9AE',
+  error: '#FCA5A5',
+  success: '#86EFAC',
   inputText: '#1E2A24',
   inputBorder: '#DDE5E0',
   placeholder: '#9AA8A0',
 };
 
 const CODE_LENGTH = 6;
+const RESEND_COOLDOWN_SECONDS = 60;
 
 export default function OtpScreen() {
   const { phone } = useLocalSearchParams<{ phone?: string | string[] }>();
   const phoneNumber = Array.isArray(phone) ? phone[0] : phone;
   const [code, setCode] = useState('');
-  const isValid = /^\d{6}$/.test(code);
+  const [loading, setLoading] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [countdown, setCountdown] = useState(RESEND_COOLDOWN_SECONDS);
+  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const isValid = /^\d{6}$/.test(code) && Boolean(phoneNumber);
 
-  const handleSubmit = () => {
-    if (!isValid) return;
+  useEffect(() => {
+    if (countdown <= 0) return;
+    const timer = setInterval(() => {
+      setCountdown((prev) => (prev > 0 ? prev - 1 : 0));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [countdown]);
+
+  const handleSubmit = async () => {
+    if (!isValid || !phoneNumber || loading || resending) return;
     Keyboard.dismiss();
-    // TODO: verify the OTP with the configured SMS authentication provider.
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setLoading(true);
+
+    try {
+      const result = await verifyOtp(phoneNumber, code);
+      await saveAuthSession(result.token, result.user);
+      setStatusMessage('Code vérifié avec succès.');
+      router.replace('/(tabs)');
+    } catch (error) {
+      const message =
+        error instanceof ApiError ? error.message : 'Code invalide ou expiré.';
+      setErrorMessage(message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleResend = async () => {
+    if (!phoneNumber || countdown > 0 || resending || loading) return;
+    setErrorMessage(null);
+    setStatusMessage(null);
+    setResending(true);
+
+    try {
+      await resendOtp(phoneNumber);
+      setCountdown(RESEND_COOLDOWN_SECONDS);
+      setStatusMessage('Un nouveau code a été envoyé par SMS.');
+    } catch (error) {
+      if (error instanceof ApiError && error.retryAfterSeconds) {
+        setCountdown(error.retryAfterSeconds);
+      }
+      const message =
+        error instanceof ApiError
+          ? error.message
+          : 'Impossible de renvoyer le code pour le moment.';
+      setErrorMessage(message);
+    } finally {
+      setResending(false);
+    }
   };
 
   return (
@@ -67,9 +125,10 @@ export default function OtpScreen() {
             <TextInput
               style={styles.codeInput}
               value={code}
-              onChangeText={(text) =>
-                setCode(text.replace(/\D/g, '').slice(0, CODE_LENGTH))
-              }
+              onChangeText={(text) => {
+                setCode(text.replace(/\D/g, '').slice(0, CODE_LENGTH));
+                if (errorMessage) setErrorMessage(null);
+              }}
               placeholder="• • • • • •"
               placeholderTextColor={COLORS.placeholder}
               keyboardType="number-pad"
@@ -78,24 +137,65 @@ export default function OtpScreen() {
               autoComplete="sms-otp"
               maxLength={CODE_LENGTH}
               autoFocus
+              editable={!loading}
               returnKeyType="done"
               onSubmitEditing={handleSubmit}
               accessibilityLabel="Code de vérification reçu par SMS"
             />
+
+            {errorMessage ? (
+              <Text accessibilityLiveRegion="polite" style={styles.errorText}>
+                {errorMessage}
+              </Text>
+            ) : null}
+
+            {statusMessage ? (
+              <Text accessibilityLiveRegion="polite" style={styles.successText}>
+                {statusMessage}
+              </Text>
+            ) : null}
+
+            <Pressable
+              onPress={handleResend}
+              disabled={countdown > 0 || resending || loading || !phoneNumber}
+              style={styles.resendButton}
+              accessibilityRole="button"
+              accessibilityState={{
+                disabled: countdown > 0 || resending || loading || !phoneNumber,
+                busy: resending,
+              }}
+            >
+              <Text
+                style={[
+                  styles.resendText,
+                  (countdown > 0 || resending || !phoneNumber) && styles.resendTextDisabled,
+                ]}
+              >
+                {resending
+                  ? 'Renvoi en cours...'
+                  : countdown > 0
+                    ? `Renvoyer le code (${countdown}s)`
+                    : 'Renvoyer le code'}
+              </Text>
+            </Pressable>
           </View>
 
           <Pressable
             onPress={handleSubmit}
-            disabled={!isValid}
+            disabled={!isValid || loading || resending}
             style={({ pressed }) => [
               styles.button,
-              !isValid && styles.buttonDisabled,
-              pressed && styles.buttonPressed,
+              (!isValid || loading || resending) && styles.buttonDisabled,
+              pressed && !loading && styles.buttonPressed,
             ]}
             accessibilityRole="button"
-            accessibilityState={{ disabled: !isValid }}
+            accessibilityState={{ disabled: !isValid || loading || resending, busy: loading }}
           >
-            <Text style={styles.buttonText}>Vérifier le code</Text>
+            {loading ? (
+              <ActivityIndicator color={COLORS.bg} />
+            ) : (
+              <Text style={styles.buttonText}>Vérifier le code</Text>
+            )}
           </Pressable>
         </View>
       </KeyboardAvoidingView>
@@ -149,6 +249,34 @@ const styles = StyleSheet.create({
     fontSize: 24,
     letterSpacing: 8,
     textAlign: 'center',
+  },
+  errorText: {
+    marginTop: 12,
+    fontSize: 13,
+    lineHeight: 18,
+    color: COLORS.error,
+    textAlign: 'center',
+  },
+  successText: {
+    marginTop: 12,
+    fontSize: 13,
+    lineHeight: 18,
+    color: COLORS.success,
+    textAlign: 'center',
+  },
+  resendButton: {
+    marginTop: 18,
+    alignSelf: 'center',
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+  },
+  resendText: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: COLORS.gold,
+  },
+  resendTextDisabled: {
+    color: COLORS.muted,
   },
   button: {
     height: 60,
