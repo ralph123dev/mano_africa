@@ -1,4 +1,5 @@
 import { useCallback } from 'react';
+import { router } from 'expo-router';
 import {
   StyleSheet,
   Text,
@@ -10,6 +11,7 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
+import { LinearGradient } from 'expo-linear-gradient';
 import Animated, {
   FadeIn,
   FadeInDown,
@@ -32,15 +34,15 @@ export default function ProfileTab() {
   }, []);
 
   const handlePhone = useCallback(() => {
-    // TODO: phone auth
+    router.push('/phone');
   }, []);
 
   const handleGoogle = useCallback(() => {
     // TODO: Google auth
   }, []);
 
-  const handleFacebook = useCallback(() => {
-    // TODO: Facebook auth
+  const handleApple = useCallback(() => {
+    // TODO: Apple auth
   }, []);
 
   const handleSignIn = useCallback(() => {
@@ -78,7 +80,18 @@ export default function ProfileTab() {
           style={styles.backgroundImage}
           resizeMode="cover"
         />
-        <View style={styles.imageGradient} />
+        <LinearGradient
+          colors={[
+            'rgba(230, 239, 232, 0)',
+            'rgba(230, 239, 232, 0.12)',
+            'rgba(230, 239, 232, 0.58)',
+          ]}
+          locations={[0, 0.42, 1]}
+          start={{ x: 0.5, y: 0 }}
+          end={{ x: 0.5, y: 1 }}
+          style={styles.imageMist}
+          pointerEvents="none"
+        />
       </Animated.View>
 
       {/* Content area */}
@@ -136,16 +149,24 @@ export default function ProfileTab() {
             </Pressable>
           </Animated.View>
 
-          {/* Facebook button */}
+          {/* Apple button */}
           <Animated.View entering={FadeInDown.delay(1100).duration(500)}>
-            <Pressable style={outlineStyle} onPress={handleFacebook}>
+            <Pressable
+              style={({ pressed }) => [
+                styles.button,
+                styles.outlineButton,
+                styles.appleButton,
+                pressed && styles.buttonPressed,
+              ]}
+              onPress={handleApple}
+            >
               <Image
-                source={require('../../assets/icones/facebook_transparent.png')}
+                source={require('../../assets/icones/appel.png')}
                 style={styles.socialIcon}
                 resizeMode="contain"
               />
-              <Text style={styles.outlineButtonText}>
-                Continuer avec Facebook
+              <Text style={styles.appleButtonText}>
+                Continuer avec Apple
               </Text>
             </Pressable>
           </Animated.View>
@@ -168,7 +189,16 @@ export default function ProfileTab() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#121212',
+    backgroundColor: '#10291D',
+  },
+  appleButton: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#FFFFFF',
+  },
+  appleButtonText: {
+    color: '#151515',
+    fontSize: 15,
+    fontWeight: '600',
   },
 
   /* ---- Hero image ---- */
@@ -183,13 +213,12 @@ const styles = StyleSheet.create({
     height: BACKGROUND_IMAGE_HEIGHT,
     marginTop: BACKGROUND_IMAGE_OFFSET,
   },
-  imageGradient: {
+  imageMist: {
     position: 'absolute',
     left: 0,
     right: 0,
     bottom: 0,
-    height: '48%',
-    backgroundColor: 'rgba(18, 18, 18, 0.72)',
+    height: '58%',
   },
 
   /* ---- Content ---- */
