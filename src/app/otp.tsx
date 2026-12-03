@@ -10,7 +10,7 @@ import {
   TextInput,
   View,
 } from 'react-native';
-import { router, useLocalSearchParams } from 'expo-router';
+import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiError, resendOtp, verifyOtp } from '../services/authApi';
@@ -62,7 +62,7 @@ export default function OtpScreen() {
       const result = await verifyOtp(phoneNumber, code);
       await saveAuthSession(result.token, result.user);
       setStatusMessage('Code vérifié avec succès.');
-      router.replace('/(tabs)');
+      router.replace('/faisons-connaissance' as Href);
     } catch (error) {
       const message =
         error instanceof ApiError ? error.message : 'Code invalide ou expiré.';
