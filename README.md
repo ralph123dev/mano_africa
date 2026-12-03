@@ -45,3 +45,38 @@ Join our community of developers creating universal apps.
 - [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
 - [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
 # mano_africa
+
+
+# Banckend de l'application 
+ - Etapes de déploiement du backend, pour ce MVP, on va aller sur un serveur gratuit cas de vercel 
+ 🎯 Étape 1 : Créer le projet Vercel pour le backend
+Sur vercel.com, cliquez sur Add New Project.
+# 1
+Importez votre dépôt GitHub ralph123dev/mano_africa.
+
+L'étape cruciale : dans la section Root Directory, cliquez sur Edit et sélectionnez le dossier backend. Vercel ne construira et ne déploiera que ce dossier.
+
+Vercel devrait détecter automatiquement un projet Node.js. Laissez les commandes de build par défaut.
+
+Ne déployez pas encore. Passez d'abord à la configuration des variables et de la base de données. 
+
+# 2
+⚙️ Étape 2 : Configurer les variables d'environnement
+Dans les paramètres du projet Vercel (Settings → Environment Variables), ajoutez toutes les variables de votre fichier .env local. C'est indispensable car Vercel ne lit pas votre fichier .env (qui ne doit jamais être commité).
+
+Variables à ajouter :
+
+INFOBIP_BASE_URL
+
+INFOBIP_API_KEY
+
+INFOBIP_SENDER (mettez InfoSMS)
+
+JWT_SECRET
+
+OTP_TTL_SECONDS, OTP_MAX_ATTEMPTS, etc.
+
+La chaîne de connexion à votre base de données (voir étape 3).
+
+Point important : N'ajoutez pas PORT. Vercel ignore cette variable pour les fonctions serverless et gère le port automatiquement.
+
