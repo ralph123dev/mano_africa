@@ -25,7 +25,6 @@ const COLORS = {
   error: '#B3261E',
 };
 
-/* ---------- Textes FR / EN ---------- */
 type Lang = 'fr' | 'en';
 
 const TEXTS = {
@@ -61,7 +60,7 @@ type TextInputHandle = ComponentRef<typeof TextInput>;
 
 const isValid = (value: string) => value.trim().length >= 2;
 
-/* ---------- Champ de saisie ---------- */
+
 type FieldProps = {
   label: string;
   value: string;
@@ -112,7 +111,7 @@ function Field({
   );
 }
 
-/* ---------- Écran ---------- */
+
 export default function FaisonsConnaissanceScreen() {
   const router = useRouter();
 
