@@ -1,6 +1,6 @@
-import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
 import jwt, { type SignOptions } from 'jsonwebtoken';
+import crypto from 'node:crypto';
 import { cleanupOldOtps, type DatabaseInstance } from '../db/database';
 import { AppError } from '../utils/errors';
 import { normalizeCameroonMobile } from '../utils/phone';
@@ -10,7 +10,7 @@ export interface OtpServiceConfig {
   otpTtlSeconds: number;
   otpMaxAttempts: number;
   otpResendCooldownSeconds: number;
-  otpMaxSendsPerHour: number;
+  otpMaxSendsPerDay: number;
   jwtSecret: string;
   jwtExpiresIn: string;
 }
@@ -51,7 +51,7 @@ export interface VerifyOtpResult {
 }
 
 const BCRYPT_ROUNDS = 10;
-const ONE_HOUR_MS = 60 * 60 * 1000;
+const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 
 export function createOtpService({
   db,
@@ -66,14 +66,14 @@ export function createOtpService({
     LIMIT 1
   `);
 
-  const countPhoneHourStmt = db.prepare<[string, number], { count: number }>(`
+  const countPhoneDayStmt = db.prepare<[string, number], { count: number }>(`
     SELECT COUNT(*) AS count FROM otp_codes
-    WHERE phone = ? AND created_at >= ?
+    WHERE phone = ? AND sent_ok = 1 AND created_at >= ?
   `);
 
-  const countIpHourStmt = db.prepare<[string, number], { count: number }>(`
+  const countIpDayStmt = db.prepare<[string, number], { count: number }>(`
     SELECT COUNT(*) AS count FROM otp_codes
-    WHERE ip = ? AND created_at >= ?
+    WHERE ip = ? AND sent_ok = 1 AND created_at >= ?
   `);
 
   const invalidateActiveForPhoneStmt = db.prepare<[number, string]>(`
@@ -148,23 +148,24 @@ export function createOtpService({
       }
     }
 
-    // 2. Limite horaire par numéro et par IP
-    const hourWindowStart = currentNow - ONE_HOUR_MS;
-    const phoneCount = countPhoneHourStmt.get(phone, hourWindowStart)?.count ?? 0;
-    if (phoneCount >= config.otpMaxSendsPerHour) {
+    // 2. Limite quotidienne (3 codes max par numéro, protection anti-abus par IP)
+    const dayWindowStart = currentNow - ONE_DAY_MS;
+    const phoneCount = countPhoneDayStmt.get(phone, dayWindowStart)?.count ?? 0;
+    if (phoneCount >= config.otpMaxSendsPerDay) {
       throw new AppError(
         429,
-        'Trop de demandes de code pour ce numéro. Réessayez dans une heure.'
+        `Vous avez atteint la limite de ${config.otpMaxSendsPerDay} codes OTP pour ce numéro. Veuillez attendre quelques temps avant de réessayer.`
       );
     }
 
     const normalizedIp = ip?.trim() || null;
     if (normalizedIp) {
-      const ipCount = countIpHourStmt.get(normalizedIp, hourWindowStart)?.count ?? 0;
-      if (ipCount >= config.otpMaxSendsPerHour) {
+      const maxIpSends = Math.max(config.otpMaxSendsPerDay * 4, 12);
+      const ipCount = countIpDayStmt.get(normalizedIp, dayWindowStart)?.count ?? 0;
+      if (ipCount >= maxIpSends) {
         throw new AppError(
           429,
-          'Trop de demandes de code depuis cette adresse. Réessayez plus tard.'
+          'Limite de demandes atteinte depuis cette connexion. Veuillez attendre quelques temps avant de réessayer.'
         );
       }
     }

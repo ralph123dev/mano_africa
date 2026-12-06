@@ -1,6 +1,6 @@
+import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import Database from 'better-sqlite3';
 
 export type DatabaseInstance = Database.Database;
 
@@ -51,16 +51,16 @@ export function createDatabase(dbPath: string): DatabaseInstance {
 }
 
 /**
- * Supprime les OTP expirés ou consommés de plus d'une heure
- * (conserve la fenêtre glissante d'une heure pour le rate limiting).
+ * Supprime les OTP expirés ou consommés de plus de 24 heures
+ * (conserve la fenêtre glissante de 24 heures pour le rate limiting).
  */
 export function cleanupOldOtps(db: DatabaseInstance, nowMs: number = Date.now()): number {
-  const oneHourAgo = nowMs - 60 * 60 * 1000;
+  const oneDayAgo = nowMs - 24 * 60 * 60 * 1000;
   const stmt = db.prepare(`
     DELETE FROM otp_codes
     WHERE created_at < ?
       AND (expires_at < ? OR consumed_at IS NOT NULL OR invalidated_at IS NOT NULL)
   `);
-  const result = stmt.run(oneHourAgo, nowMs);
+  const result = stmt.run(oneDayAgo, nowMs);
   return result.changes;
 }

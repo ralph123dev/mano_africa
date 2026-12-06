@@ -5,6 +5,7 @@ export interface InfobipConfig {
   baseUrl: string;
   apiKey: string;
   sender: string;
+  deliveryCheckDelayMs?: number;
 }
 
 interface InfobipMessageResponse {
@@ -27,9 +28,30 @@ interface InfobipMessageResponse {
   };
 }
 
+interface InfobipLogsResponse {
+  results?: Array<{
+    messageId?: string;
+    status?: {
+      groupName?: string;
+      name?: string;
+      description?: string;
+    };
+    error?: {
+      name?: string;
+      description?: string;
+    };
+  }>;
+}
+
 const ACCEPTED_STATUS_NAMES = new Set(['PENDING_ACCEPTED', 'DELIVERED']);
+const REJECTED_GROUP_NAMES = new Set(['REJECTED', 'UNDELIVERABLE']);
+const DEFAULT_DELIVERY_CHECK_DELAY_MS = 900;
 
 export type SendSmsFn = (toE164: string, text: string) => Promise<void>;
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
 
 /**
  * Crée le client d'envoi SMS Infobip.
@@ -39,6 +61,69 @@ export function createInfobipService(
   config: InfobipConfig,
   fetchImpl: typeof fetch = fetch
 ): { sendSms: SendSmsFn } {
+  const deliveryCheckDelayMs =
+    config.deliveryCheckDelayMs ?? DEFAULT_DELIVERY_CHECK_DELAY_MS;
+
+  async function verifyAcceptedMessage(
+    messageId: string,
+    toE164: string
+  ): Promise<void> {
+    if (deliveryCheckDelayMs > 0) {
+      await sleep(deliveryCheckDelayMs);
+    }
+
+    const logUrl = `https://${config.baseUrl}/sms/1/logs?messageId=${encodeURIComponent(
+      messageId
+    )}`;
+
+    let logResponse: Response;
+    try {
+      logResponse = await fetchImpl(logUrl, {
+        method: 'GET',
+        headers: {
+          Authorization: `App ${config.apiKey}`,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(4_000),
+      });
+    } catch {
+      // Si l'endpoint de logs est indisponible ou lent, ne pas invalider l'envoi déjà accepté.
+      return;
+    }
+
+    if (!logResponse.ok) {
+      return;
+    }
+
+    let logPayload: InfobipLogsResponse | null = null;
+    try {
+      logPayload = (await logResponse.json()) as InfobipLogsResponse;
+    } catch {
+      return;
+    }
+
+    const entry = logPayload?.results?.[0];
+    const groupName = entry?.status?.groupName ?? '';
+    if (!REJECTED_GROUP_NAMES.has(groupName)) {
+      return;
+    }
+
+    const statusName = entry?.status?.name ?? 'UNKNOWN';
+    const errorName = entry?.error?.name ?? 'UNKNOWN';
+    const errorDesc = entry?.error?.description ?? entry?.status?.description ?? 'aucun détail';
+
+    console.error(
+      `[Infobip] Livraison rejetée (${statusName} / ${errorName}) vers ${maskPhone(
+        toE164
+      )}: ${errorDesc}`
+    );
+
+    throw new AppError(
+      502,
+      "Impossible d'envoyer le code de vérification pour le moment. Veuillez réessayer."
+    );
+  }
+
   async function sendSms(toE164: string, text: string): Promise<void> {
     const destination = toE164.replace(/^\+/, '');
     const endpoint = `https://${config.baseUrl}/sms/3/messages`;
@@ -90,7 +175,8 @@ export function createInfobipService(
       );
     }
 
-    const msgStatus = payload?.messages?.[0]?.status;
+    const firstMessage = payload?.messages?.[0];
+    const msgStatus = firstMessage?.status;
     const statusName = msgStatus?.name ?? '';
 
     if (!ACCEPTED_STATUS_NAMES.has(statusName)) {
@@ -103,6 +189,10 @@ export function createInfobipService(
         502,
         "Impossible d'envoyer le code de vérification pour le moment. Veuillez réessayer."
       );
+    }
+
+    if (statusName === 'PENDING_ACCEPTED' && firstMessage?.messageId) {
+      await verifyAcceptedMessage(firstMessage.messageId, toE164);
     }
   }
 

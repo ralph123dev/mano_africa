@@ -1,7 +1,7 @@
+import jwt from 'jsonwebtoken';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { afterEach, describe, it } from 'node:test';
-import jwt from 'jsonwebtoken';
 import { createApp } from '../src/app';
 import { createDatabase } from '../src/db/database';
 import { createInfobipService } from '../src/services/infobip.service';
@@ -14,7 +14,7 @@ const BASE_CONFIG = {
   otpTtlSeconds: 300,
   otpMaxAttempts: 5,
   otpResendCooldownSeconds: 60,
-  otpMaxSendsPerHour: 5,
+  otpMaxSendsPerDay: 9,
   jwtSecret: 'super-secret-jwt-key-for-tests-1234',
   jwtExpiresIn: '7d',
 };
@@ -154,7 +154,7 @@ describe('OTP Auth Backend (Cameroun + Infobip)', () => {
     assert.equal(reuseRes.json.message, 'Code invalide ou expiré.');
   });
 
-  it('enforces 60s resend cooldown and 5 sends per hour limit', async () => {
+  it('enforces 60s resend cooldown and max 9 sends per 24-hour limit', async () => {
     let fakeNow = 1_700_000_000_000;
     const ctx = await startTestServer({ now: () => fakeNow });
     cleanups.push(ctx.close);
@@ -172,8 +172,8 @@ describe('OTP Auth Backend (Cameroun + Infobip)', () => {
     assert.equal(tooFast.status, 429);
     assert.equal(tooFast.json.success, false);
 
-    // 4 more sends spaced by 65s each (total 5 in 1 hour)
-    for (let i = 0; i < 4; i++) {
+    // 8 more sends spaced by 65s each (total 9 in 24 hours)
+    for (let i = 0; i < 8; i++) {
       fakeNow += 65_000;
       const res = await postJson(ctx.baseUrl, '/auth/otp/resend', {
         phone: '+237699001122',
@@ -181,13 +181,27 @@ describe('OTP Auth Backend (Cameroun + Infobip)', () => {
       assert.equal(res.status, 200);
     }
 
-    // 6th send within the same hour -> 429 hourly limit
+    // 10th send within 24 hours -> 429 daily limit (max 9)
     fakeNow += 65_000;
-    const sixth = await postJson(ctx.baseUrl, '/auth/otp/resend', {
+    const tenth = await postJson(ctx.baseUrl, '/auth/otp/resend', {
       phone: '+237699001122',
     });
-    assert.equal(sixth.status, 429);
-    assert.equal(sixth.json.success, false);
+    assert.equal(tenth.status, 429);
+    assert.equal(tenth.json.success, false);
+    assert.match(String(tenth.json.message), /atteint la limite de 9 codes/i);
+
+    // The limit remains in effect until the 24-hour window has elapsed.
+    fakeNow += 23 * 60 * 60 * 1000;
+    const stillLimited = await postJson(ctx.baseUrl, '/auth/otp/resend', {
+      phone: '+237699001122',
+    });
+    assert.equal(stillLimited.status, 429);
+
+    fakeNow += 60 * 60 * 1000 + 1;
+    const afterWindow = await postJson(ctx.baseUrl, '/auth/otp/resend', {
+      phone: '+237699001122',
+    });
+    assert.equal(afterWindow.status, 200);
   });
 
   it('invalidates OTP after 5 failed attempts and rejects expired OTPs', async () => {
@@ -271,5 +285,67 @@ describe('OTP Auth Backend (Cameroun + Infobip)', () => {
       false,
       'Client error must not expose Infobip reason'
     );
+  });
+
+  it('detects trial destination rejection in Infobip logs without consuming the 9-OTP limit', async () => {
+    let callIndex = 0;
+    const infobip = createInfobipService(
+      {
+        baseUrl: 'test.api.infobip.com',
+        apiKey: 'secret-key',
+        sender: 'InfoSMS',
+        deliveryCheckDelayMs: 0,
+      },
+      async (url) => {
+        callIndex += 1;
+        if (String(url).includes('/sms/3/messages')) {
+          return new Response(
+            JSON.stringify({
+              messages: [
+                {
+                  messageId: 'msg-trial-1',
+                  status: { groupName: 'PENDING', name: 'PENDING_ACCEPTED' },
+                },
+              ],
+            }),
+            { status: 200, headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        return new Response(
+          JSON.stringify({
+            results: [
+              {
+                messageId: 'msg-trial-1',
+                status: {
+                  groupName: 'REJECTED',
+                  name: 'REJECTED_DESTINATION_NOT_REGISTERED',
+                  description: 'Destination not registered',
+                },
+                error: {
+                  name: 'EC_DEST_ADDRESS_NOT_IN_SMS_DEMO',
+                  description: 'Destination address not in whitelist for SMS demo',
+                },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+    );
+
+    const ctx = await startTestServer({ sendSmsOverride: infobip.sendSms });
+    cleanups.push(ctx.close);
+
+    const res = await postJson(ctx.baseUrl, '/auth/otp/request', {
+      phone: '+237656991619',
+    });
+    assert.equal(res.status, 502);
+    assert.equal(res.json.success, false);
+    assert.equal(callIndex, 2);
+
+    const row = ctx.db
+      .prepare('SELECT sent_ok FROM otp_codes WHERE phone = ?')
+      .get('+237656991619') as { sent_ok: number };
+    assert.equal(row.sent_ok, 0);
   });
 });

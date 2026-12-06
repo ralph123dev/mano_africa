@@ -1,6 +1,6 @@
+import { createApp } from './app';
 import { env } from './config/env';
 import { cleanupOldOtps, createDatabase } from './db/database';
-import { createApp } from './app';
 
 const db = createDatabase(env.SQLITE_PATH);
 
@@ -14,7 +14,7 @@ const app = createApp({
     otpTtlSeconds: env.OTP_TTL_SECONDS,
     otpMaxAttempts: env.OTP_MAX_ATTEMPTS,
     otpResendCooldownSeconds: env.OTP_RESEND_COOLDOWN_SECONDS,
-    otpMaxSendsPerHour: env.OTP_MAX_SENDS_PER_HOUR,
+    otpMaxSendsPerDay: env.OTP_MAX_SENDS_PER_DAY,
     jwtSecret: env.JWT_SECRET,
     jwtExpiresIn: env.JWT_EXPIRES_IN,
   },

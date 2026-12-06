@@ -1,5 +1,5 @@
-import path from 'node:path';
 import dotenv from 'dotenv';
+import path from 'node:path';
 import { z } from 'zod';
 
 // Charge backend/.env en priorité (sans écraser les variables déjà injectées)
@@ -21,7 +21,7 @@ const envSchema = z.object({
   OTP_TTL_SECONDS: z.coerce.number().int().positive().default(300),
   OTP_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
   OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().positive().default(60),
-  OTP_MAX_SENDS_PER_HOUR: z.coerce.number().int().positive().default(5),
+  OTP_MAX_SENDS_PER_DAY: z.coerce.number().int().positive().default(9),
 
   JWT_SECRET: z.string().min(16, 'JWT_SECRET doit contenir au moins 16 caractères'),
   JWT_EXPIRES_IN: z.string().default('7d'),

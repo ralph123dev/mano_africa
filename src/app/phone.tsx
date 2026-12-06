@@ -33,6 +33,16 @@ const COLORS = {
 const COUNTRY_CODE = '+237';
 const PHONE_LENGTH = 9;
 
+function sanitizeCameroonInput(raw: string): string {
+  let clean = raw.replace(/\D/g, '');
+  if (clean.startsWith('00237')) {
+    clean = clean.slice(5);
+  } else if (clean.startsWith('237') && clean.length > PHONE_LENGTH) {
+    clean = clean.slice(3);
+  }
+  return clean.slice(0, PHONE_LENGTH);
+}
+
 function formatPhone(digits: string) {
   return [
     digits.slice(0, 1),
@@ -152,7 +162,7 @@ export default function PhoneScreen() {
                     style={[styles.field, styles.phoneInput]}
                     value={formatPhone(digits)}
                     onChangeText={(text) => {
-                      setDigits(text.replace(/\D/g, '').slice(0, PHONE_LENGTH));
+                      setDigits(sanitizeCameroonInput(text));
                     }}
                     placeholder="6 XX XX XX XX"
                     placeholderTextColor={COLORS.placeholder}

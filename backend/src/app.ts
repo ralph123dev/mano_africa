@@ -15,7 +15,7 @@ export interface AppConfig {
   otpTtlSeconds: number;
   otpMaxAttempts: number;
   otpResendCooldownSeconds: number;
-  otpMaxSendsPerHour: number;
+  otpMaxSendsPerDay: number;
   jwtSecret: string;
   jwtExpiresIn: string;
 }
@@ -61,7 +61,7 @@ export function createApp({ db, config, sendSmsOverride, now }: CreateAppOptions
       otpTtlSeconds: config.otpTtlSeconds,
       otpMaxAttempts: config.otpMaxAttempts,
       otpResendCooldownSeconds: config.otpResendCooldownSeconds,
-      otpMaxSendsPerHour: config.otpMaxSendsPerHour,
+      otpMaxSendsPerDay: config.otpMaxSendsPerDay,
       jwtSecret: config.jwtSecret,
       jwtExpiresIn: config.jwtExpiresIn,
     },
