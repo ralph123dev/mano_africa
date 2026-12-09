@@ -171,7 +171,11 @@ export function createOtpService({
     }
 
     // 3. Génération sécurisée d'un OTP à 6 chiffres + hash bcrypt
-    const otpCode = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+    let otpCode: string;
+    do {
+      otpCode = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+    } while (latestSent && (await bcrypt.compare(otpCode, latestSent.otp_hash)));
+
     const otpHash = await bcrypt.hash(otpCode, BCRYPT_ROUNDS);
     const expiresAt = currentNow + config.otpTtlSeconds * 1000;
     const ttlMinutes = Math.max(1, Math.round(config.otpTtlSeconds / 60));

@@ -1,17 +1,17 @@
-import { useEffect, useState } from 'react';
-import {
-  ActivityIndicator,
-  Keyboard,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from 'react-native';
 import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
+import { useEffect, useState } from 'react';
+import {
+    ActivityIndicator,
+    Keyboard,
+    KeyboardAvoidingView,
+    Platform,
+    Pressable,
+    StyleSheet,
+    Text,
+    TextInput,
+    View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { ApiError, resendOtp, verifyOtp } from '../services/authApi';
 import { saveAuthSession } from '../services/authStorage';
@@ -51,15 +51,15 @@ export default function OtpScreen() {
     return () => clearInterval(timer);
   }, [countdown]);
 
-  const handleSubmit = async () => {
-    if (!isValid || !phoneNumber || loading || resending) return;
+  const handleSubmit = async (submittedCode = code) => {
+    if (!/^\d{6}$/.test(submittedCode) || !phoneNumber || loading || resending) return;
     Keyboard.dismiss();
     setErrorMessage(null);
     setStatusMessage(null);
     setLoading(true);
 
     try {
-      const result = await verifyOtp(phoneNumber, code);
+      const result = await verifyOtp(phoneNumber, submittedCode);
       await saveAuthSession(result.token, result.user);
       setStatusMessage('Code vérifié avec succès.');
       router.replace('/faisons-connaissance' as Href);
@@ -126,8 +126,12 @@ export default function OtpScreen() {
               style={styles.codeInput}
               value={code}
               onChangeText={(text) => {
-                setCode(text.replace(/\D/g, '').slice(0, CODE_LENGTH));
+                const nextCode = text.replace(/\D/g, '').slice(0, CODE_LENGTH);
+                setCode(nextCode);
                 if (errorMessage) setErrorMessage(null);
+                if (nextCode.length === CODE_LENGTH) {
+                  void handleSubmit(nextCode);
+                }
               }}
               placeholder="• • • • • •"
               placeholderTextColor={COLORS.placeholder}
@@ -139,7 +143,7 @@ export default function OtpScreen() {
               autoFocus
               editable={!loading}
               returnKeyType="done"
-              onSubmitEditing={handleSubmit}
+              onSubmitEditing={() => void handleSubmit()}
               accessibilityLabel="Code de vérification reçu par SMS"
             />
 
@@ -181,7 +185,7 @@ export default function OtpScreen() {
           </View>
 
           <Pressable
-            onPress={handleSubmit}
+            onPress={() => void handleSubmit()}
             disabled={!isValid || loading || resending}
             style={({ pressed }) => [
               styles.button,

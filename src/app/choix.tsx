@@ -1,3 +1,7 @@
+import { Image, type ImageSource } from 'expo-image';
+import { LinearGradient } from 'expo-linear-gradient';
+import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
 import { useEffect, useRef, useState } from 'react';
 import {
   Pressable,
@@ -7,11 +11,7 @@ import {
   useWindowDimensions,
   View,
 } from 'react-native';
-import { Image, type ImageSource } from 'expo-image';
-import { LinearGradient } from 'expo-linear-gradient';
-import { StatusBar } from 'expo-status-bar';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useLocalSearchParams, useRouter, type Href } from 'expo-router';
 
 /* ---------- Routes à brancher ---------- */
 // TODO : adapter vers l'accueil client final si différent de '/(tabs)'
@@ -20,11 +20,9 @@ const ROUTE_CLIENT = '/(tabs)';
 const ROUTE_PRO = '/pro/profil-1';
 
 /* ---------- Images locales ---------- */
-// TODO : ajouter src/assets/img/choix-client.jpg et src/assets/img/choix-pro.jpg,
-// puis remplacer null par require('../assets/img/choix-client.jpg') et require('../assets/img/choix-pro.jpg').
-const CARD_IMAGES: Record<Role, ImageSource | null> = {
-  client: null,
-  pro: null,
+const CARD_IMAGES: Record<Role, ImageSource> = {
+  client: require('../assets/img/panne.jpeg'),
+  pro: require('../assets/img/mecanno.jpeg'),
 };
 
 /* ---------- Couleurs ---------- */
@@ -165,20 +163,11 @@ export default function ChoixRoleScreen() {
                   pressed && styles.cardPressed,
                 ]}
               >
-                {imageSource ? (
-                  <Image
-                    source={imageSource}
-                    style={styles.cardMedia}
-                    contentFit="cover"
-                  />
-                ) : (
-                  <LinearGradient
-                    colors={[COLORS.green, COLORS.greenDark]}
-                    start={{ x: 0, y: 0 }}
-                    end={{ x: 1, y: 1 }}
-                    style={styles.cardMedia}
-                  />
-                )}
+                <Image
+                  source={imageSource}
+                  style={styles.cardMedia}
+                  contentFit="cover"
+                />
 
                 <LinearGradient
                   colors={['rgba(0, 0, 0, 0.05)', 'rgba(0, 0, 0, 0.78)']}

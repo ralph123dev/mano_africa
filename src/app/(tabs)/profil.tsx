@@ -1,21 +1,21 @@
-import { useCallback } from 'react';
-import { router } from 'expo-router';
-import {
-  StyleSheet,
-  Text,
-  View,
-  Image,
-  Pressable,
-  Dimensions,
-  type StyleProp,
-  type ViewStyle,
-} from 'react-native';
-import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
+import { router } from 'expo-router';
+import { StatusBar } from 'expo-status-bar';
+import { useCallback } from 'react';
+import {
+    Dimensions,
+    Image,
+    Pressable,
+    StyleSheet,
+    Text,
+    View,
+    type StyleProp,
+    type ViewStyle,
+} from 'react-native';
 import Animated, {
-  FadeIn,
-  FadeInDown,
-  FadeInUp,
+    FadeIn,
+    FadeInDown,
+    FadeInUp,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -113,7 +113,7 @@ export default function ProfileTab() {
           entering={FadeInDown.delay(600).duration(600)}
           style={styles.title}
         >
-          Des millions de{'\n'}travailleurs disponible
+          Du plombier au médecin, tous les métiers réunis
         </Animated.Text>
 
         {/* Buttons */}
