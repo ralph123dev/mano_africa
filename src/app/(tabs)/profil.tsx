@@ -30,40 +30,13 @@ export default function ProfileTab() {
   const insets = useSafeAreaInsets();
 
   const handleSignUp = useCallback(() => {
-    // TODO: navigate to sign-up flow
-  }, []);
-
-  const handlePhone = useCallback(() => {
     router.push('/phone');
-  }, []);
-
-  const handleGoogle = useCallback(() => {
-    // TODO: Google auth
-  }, []);
-
-  const handleApple = useCallback(() => {
-    // TODO: Apple auth
-  }, []);
-
-  const handleSignIn = useCallback(() => {
-    // TODO: navigate to sign-in flow
   }, []);
 
   const signUpStyle = ({ pressed }: PressState): StyleProp<ViewStyle> => [
     styles.button,
     styles.signUpButton,
     pressed && styles.buttonPressed,
-  ];
-
-  const outlineStyle = ({ pressed }: PressState): StyleProp<ViewStyle> => [
-    styles.button,
-    styles.outlineButton,
-    pressed && styles.buttonPressed,
-  ];
-
-  const signInStyle = ({ pressed }: PressState): StyleProp<ViewStyle> => [
-    styles.signInLink,
-    pressed && { opacity: 0.6 },
   ];
 
   return (
@@ -125,59 +98,7 @@ export default function ProfileTab() {
             </Pressable>
           </Animated.View>
 
-          {/* Phone button */}
-          <Animated.View entering={FadeInDown.delay(900).duration(500)}>
-            <Pressable style={outlineStyle} onPress={handlePhone}>
-              <View style={styles.phoneIcon} />
-              <Text style={styles.outlineButtonText}>
-                Continuer par téléphone
-              </Text>
-            </Pressable>
-          </Animated.View>
-
-          {/* Google button */}
-          <Animated.View entering={FadeInDown.delay(1000).duration(500)}>
-            <Pressable style={outlineStyle} onPress={handleGoogle}>
-              <Image
-                source={require('../../assets/icones/google_transparent.png')}
-                style={styles.socialIcon}
-                resizeMode="contain"
-              />
-              <Text style={styles.outlineButtonText}>
-                Continuer avec Google
-              </Text>
-            </Pressable>
-          </Animated.View>
-
-          {/* Apple button */}
-          <Animated.View entering={FadeInDown.delay(1100).duration(500)}>
-            <Pressable
-              style={({ pressed }) => [
-                styles.button,
-                styles.outlineButton,
-                styles.appleButton,
-                pressed && styles.buttonPressed,
-              ]}
-              onPress={handleApple}
-            >
-              <Image
-                source={require('../../assets/icones/appel.png')}
-                style={styles.socialIcon}
-                resizeMode="contain"
-              />
-              <Text style={styles.appleButtonText}>
-                Continuer avec Apple
-              </Text>
-            </Pressable>
-          </Animated.View>
         </View>
-
-        {/* Sign in link */}
-        <Animated.View entering={FadeIn.delay(1300).duration(500)}>
-          <Pressable onPress={handleSignIn} style={signInStyle}>
-            <Text style={styles.signInText}>Se connecter</Text>
-          </Pressable>
-        </Animated.View>
       </View>
 
       {/* Bottom safe area padding */}
@@ -191,16 +112,6 @@ const styles = StyleSheet.create({
     flex: 1,
     backgroundColor: '#10291D',
   },
-  appleButton: {
-    backgroundColor: '#FFFFFF',
-    borderColor: '#FFFFFF',
-  },
-  appleButtonText: {
-    color: '#151515',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-
   /* ---- Hero image ---- */
   imageContainer: {
     width: SCREEN_WIDTH,
@@ -277,43 +188,6 @@ const styles = StyleSheet.create({
   },
   signUpText: {
     color: '#000000',
-    fontSize: 16,
-    fontWeight: '700',
-  },
-  outlineButton: {
-    backgroundColor: 'transparent',
-    borderWidth: 1,
-    borderColor: '#4A4A4A',
-  },
-  outlineButtonText: {
-    color: '#FFFFFF',
-    fontSize: 15,
-    fontWeight: '600',
-  },
-  phoneIcon: {
-    position: 'absolute',
-    left: 20,
-    width: 10,
-    height: 16,
-    borderWidth: 1,
-    borderColor: '#FFFFFF',
-    borderRadius: 2,
-    marginRight: 12,
-  },
-  socialIcon: {
-    position: 'absolute',
-    left: 20,
-    width: 22,
-    height: 22,
-  },
-
-  /* ---- Sign in ---- */
-  signInLink: {
-    marginTop: 8,
-    paddingVertical: 4,
-  },
-  signInText: {
-    color: '#FFFFFF',
     fontSize: 16,
     fontWeight: '700',
   },

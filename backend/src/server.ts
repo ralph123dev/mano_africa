@@ -17,6 +17,9 @@ const app = createApp({
     otpMaxSendsPerDay: env.OTP_MAX_SENDS_PER_DAY,
     jwtSecret: env.JWT_SECRET,
     jwtExpiresIn: env.JWT_EXPIRES_IN,
+    nodeEnv: env.NODE_ENV,
+    devOtpTestPhone: env.OTP_DEV_TEST_PHONE,
+    devOtpTestCode: env.OTP_DEV_TEST_CODE,
   },
 });
 

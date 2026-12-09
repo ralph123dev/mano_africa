@@ -127,12 +127,21 @@ export interface OtpVerifyResponse {
   user: AuthUser;
 }
 
+export interface DevOtpResponse {
+  success: true;
+  code: string | null;
+}
+
 export async function requestOtp(phone: string): Promise<OtpRequestResponse> {
   return postJson<OtpRequestResponse>('/auth/otp/request', { phone });
 }
 
 export async function resendOtp(phone: string): Promise<OtpRequestResponse> {
   return postJson<OtpRequestResponse>('/auth/otp/resend', { phone });
+}
+
+export async function getDevOtp(phone: string): Promise<DevOtpResponse> {
+  return postJson<DevOtpResponse>('/auth/otp/dev-code', { phone });
 }
 
 export async function verifyOtp(phone: string, code: string): Promise<OtpVerifyResponse> {

@@ -22,9 +22,38 @@ const envSchema = z.object({
   OTP_MAX_ATTEMPTS: z.coerce.number().int().positive().default(5),
   OTP_RESEND_COOLDOWN_SECONDS: z.coerce.number().int().positive().default(60),
   OTP_MAX_SENDS_PER_DAY: z.coerce.number().int().positive().default(9),
+  OTP_DEV_TEST_PHONE: z.string().trim().default(''),
+  OTP_DEV_TEST_CODE: z.string().trim().default(''),
 
   JWT_SECRET: z.string().min(16, 'JWT_SECRET doit contenir au moins 16 caractères'),
   JWT_EXPIRES_IN: z.string().default('7d'),
+}).superRefine((values, context) => {
+  const hasTestPhone = values.OTP_DEV_TEST_PHONE.length > 0;
+  const hasTestCode = values.OTP_DEV_TEST_CODE.length > 0;
+
+  if (hasTestPhone !== hasTestCode) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['OTP_DEV_TEST_PHONE'],
+      message: 'OTP_DEV_TEST_PHONE et OTP_DEV_TEST_CODE doivent être configurés ensemble.',
+    });
+  }
+
+  if (hasTestCode && !/^\d{6}$/.test(values.OTP_DEV_TEST_CODE)) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['OTP_DEV_TEST_CODE'],
+      message: 'OTP_DEV_TEST_CODE doit contenir exactement 6 chiffres.',
+    });
+  }
+
+  if (hasTestPhone && values.NODE_ENV !== 'development') {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['OTP_DEV_TEST_PHONE'],
+      message: 'Les OTP de test sont autorisés uniquement en développement.',
+    });
+  }
 });
 
 export type EnvConfig = z.infer<typeof envSchema>;

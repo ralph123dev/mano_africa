@@ -18,6 +18,9 @@ export interface AppConfig {
   otpMaxSendsPerDay: number;
   jwtSecret: string;
   jwtExpiresIn: string;
+  nodeEnv?: 'development' | 'test' | 'production';
+  devOtpTestPhone?: string;
+  devOtpTestCode?: string;
 }
 
 export interface CreateAppOptions {
@@ -64,6 +67,9 @@ export function createApp({ db, config, sendSmsOverride, now }: CreateAppOptions
       otpMaxSendsPerDay: config.otpMaxSendsPerDay,
       jwtSecret: config.jwtSecret,
       jwtExpiresIn: config.jwtExpiresIn,
+      nodeEnv: config.nodeEnv,
+      devOtpTestPhone: config.devOtpTestPhone,
+      devOtpTestCode: config.devOtpTestCode,
     },
     now,
   });

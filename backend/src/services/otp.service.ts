@@ -13,6 +13,9 @@ export interface OtpServiceConfig {
   otpMaxSendsPerDay: number;
   jwtSecret: string;
   jwtExpiresIn: string;
+  nodeEnv?: 'development' | 'test' | 'production';
+  devOtpTestPhone?: string;
+  devOtpTestCode?: string;
 }
 
 export interface OtpServiceDeps {
@@ -59,6 +62,12 @@ export function createOtpService({
   config,
   now = () => Date.now(),
 }: OtpServiceDeps) {
+  const devOtpPhone =
+    config.nodeEnv === 'development' && config.devOtpTestPhone && config.devOtpTestCode
+      ? normalizeCameroonMobile(config.devOtpTestPhone)
+      : null;
+  const devOtpCode = devOtpPhone ? config.devOtpTestCode : null;
+
   const findLatestSentStmt = db.prepare<[string], OtpRow>(`
     SELECT * FROM otp_codes
     WHERE phone = ? AND sent_ok = 1
@@ -171,10 +180,15 @@ export function createOtpService({
     }
 
     // 3. Génération sécurisée d'un OTP à 6 chiffres + hash bcrypt
+    const isDevTestPhone = phone === devOtpPhone;
     let otpCode: string;
-    do {
-      otpCode = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
-    } while (latestSent && (await bcrypt.compare(otpCode, latestSent.otp_hash)));
+    if (isDevTestPhone && devOtpCode) {
+      otpCode = devOtpCode;
+    } else {
+      do {
+        otpCode = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
+      } while (latestSent && (await bcrypt.compare(otpCode, latestSent.otp_hash)));
+    }
 
     const otpHash = await bcrypt.hash(otpCode, BCRYPT_ROUNDS);
     const expiresAt = currentNow + config.otpTtlSeconds * 1000;
@@ -186,6 +200,11 @@ export function createOtpService({
       const info = insertOtpStmt.run(phone, otpHash, expiresAt, currentNow, normalizedIp);
       return Number(info.lastInsertRowid);
     })();
+
+    if (isDevTestPhone) {
+      markSentOkStmt.run(recordId);
+      return;
+    }
 
     // 5. Envoi du SMS via Infobip (jamais de log de l'OTP)
     const smsText = `Votre code de vérification est : ${otpCode}. Il expire dans ${ttlMinutes} minutes.`;
@@ -260,5 +279,25 @@ export function createOtpService({
     };
   }
 
-  return { requestOtp, verifyOtp };
+  async function getDevOtp(rawPhone: string): Promise<string | null> {
+    if (!devOtpPhone || !devOtpCode) return null;
+
+    const phone = normalizeCameroonMobile(rawPhone);
+    if (phone !== devOtpPhone) return null;
+
+    const currentNow = now();
+    cleanupOldOtps(db, currentNow);
+    const activeOtp = findLatestActiveStmt.get(phone);
+    if (
+      !activeOtp ||
+      activeOtp.expires_at <= currentNow ||
+      activeOtp.attempts >= config.otpMaxAttempts
+    ) {
+      return null;
+    }
+
+    return devOtpCode;
+  }
+
+  return { requestOtp, verifyOtp, getDevOtp };
 }

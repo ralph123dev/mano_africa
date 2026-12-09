@@ -13,7 +13,7 @@ import {
     View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ApiError, resendOtp, verifyOtp } from '../services/authApi';
+import { ApiError, getDevOtp, resendOtp, verifyOtp } from '../services/authApi';
 import { saveAuthSession } from '../services/authStorage';
 
 const COLORS = {
@@ -31,6 +31,7 @@ const COLORS = {
 
 const CODE_LENGTH = 6;
 const RESEND_COOLDOWN_SECONDS = 60;
+const DEV_OTP_AUTOFILL_DELAY_MS = 10_000;
 
 export default function OtpScreen() {
   const { phone } = useLocalSearchParams<{ phone?: string | string[] }>();
@@ -50,6 +51,26 @@ export default function OtpScreen() {
     }, 1000);
     return () => clearInterval(timer);
   }, [countdown]);
+
+  useEffect(() => {
+    if (!__DEV__ || !phoneNumber) return;
+
+    let active = true;
+    const timeout = setTimeout(() => {
+      void getDevOtp(phoneNumber)
+        .then(({ code: devCode }) => {
+          if (active && devCode) {
+            setCode((currentCode) => currentCode || devCode);
+          }
+        })
+        .catch(() => {});
+    }, DEV_OTP_AUTOFILL_DELAY_MS);
+
+    return () => {
+      active = false;
+      clearTimeout(timeout);
+    };
+  }, [phoneNumber]);
 
   const handleSubmit = async (submittedCode = code) => {
     if (!/^\d{6}$/.test(submittedCode) || !phoneNumber || loading || resending) return;

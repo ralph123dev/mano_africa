@@ -5,6 +5,7 @@ import { afterEach, describe, it } from 'node:test';
 import { createApp } from '../src/app';
 import { createDatabase } from '../src/db/database';
 import { createInfobipService } from '../src/services/infobip.service';
+import { normalizeCameroonMobile } from '../src/utils/phone';
 
 const BASE_CONFIG = {
   corsOrigin: '*',
@@ -22,13 +23,18 @@ const BASE_CONFIG = {
 async function startTestServer(options: {
   now?: () => number;
   sendSmsOverride?: (to: string, text: string) => Promise<void>;
+  config?: {
+    nodeEnv?: 'development' | 'test' | 'production';
+    devOtpTestPhone?: string;
+    devOtpTestCode?: string;
+  };
 }) {
   const db = createDatabase(':memory:');
   const capturedSms: Array<{ to: string; text: string }> = [];
 
   const app = createApp({
     db,
-    config: BASE_CONFIG,
+    config: { ...BASE_CONFIG, ...options.config },
     now: options.now,
     sendSmsOverride:
       options.sendSmsOverride ??
@@ -57,9 +63,13 @@ async function startTestServer(options: {
 }
 
 async function postJson(baseUrl: string, path: string, body: unknown) {
+  const testIp = `192.0.2.${(Number(new URL(baseUrl).port) % 253) + 1}`;
   const response = await fetch(`${baseUrl}${path}`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      'X-Forwarded-For': testIp,
+    },
     body: JSON.stringify(body),
   });
   const json = (await response.json()) as Record<string, unknown>;
@@ -99,6 +109,13 @@ describe('OTP Auth Backend (Cameroun + Infobip)', () => {
     });
     assert.equal(landline.status, 400);
     assert.equal(landline.json.success, false);
+
+    for (const prefix of ['620', '621']) {
+      assert.throws(
+        () => normalizeCameroonMobile(`+237${prefix}123456`),
+        /620 ou 621/
+      );
+    }
 
     // Valid Cameroon mobile formatted locally ("6 90 12 34 56") accepted & normalized
     const valid = await postJson(ctx.baseUrl, '/auth/otp/request', {
@@ -152,6 +169,43 @@ describe('OTP Auth Backend (Cameroun + Infobip)', () => {
     assert.equal(reuseRes.status, 400);
     assert.equal(reuseRes.json.success, false);
     assert.equal(reuseRes.json.message, 'Code invalide ou expiré.');
+  });
+
+  it('auto-fills the fixed OTP only for the configured development phone', async () => {
+    const ctx = await startTestServer({
+      config: {
+        nodeEnv: 'development',
+        devOtpTestPhone: '+237677123456',
+        devOtpTestCode: '123456',
+      },
+    });
+    cleanups.push(ctx.close);
+
+    await postJson(ctx.baseUrl, '/auth/otp/request', { phone: '+237677123456' });
+    const devCode = await postJson(ctx.baseUrl, '/auth/otp/dev-code', {
+      phone: '+237677123456',
+    });
+    assert.equal(devCode.status, 200);
+    assert.equal(devCode.json.code, '123456');
+
+    await postJson(ctx.baseUrl, '/auth/otp/request', { phone: '+237677123457' });
+    const otherPhoneCode = await postJson(ctx.baseUrl, '/auth/otp/dev-code', {
+      phone: '+237677123457',
+    });
+    assert.equal(otherPhoneCode.status, 200);
+    assert.equal(otherPhoneCode.json.code, null);
+    assert.equal(ctx.capturedSms.length, 1);
+    assert.equal(ctx.capturedSms[0].to, '+237677123457');
+
+    const verified = await postJson(ctx.baseUrl, '/auth/otp/verify', {
+      phone: '+237677123456',
+      code: '123456',
+    });
+    assert.equal(verified.status, 200);
+    const consumedCode = await postJson(ctx.baseUrl, '/auth/otp/dev-code', {
+      phone: '+237677123456',
+    });
+    assert.equal(consumedCode.json.code, null);
   });
 
   it('enforces 60s resend cooldown and max 9 sends per 24-hour limit', async () => {

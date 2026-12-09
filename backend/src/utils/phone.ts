@@ -11,14 +11,24 @@ export function normalizeCameroonMobile(rawInput: string): string {
     throw new AppError(400, 'Veuillez saisir un numéro de téléphone camerounais valide.');
   }
 
+  const digits = trimmed.replace(/\D/g, '');
+  const nationalCandidate = digits.startsWith('00237')
+    ? digits.slice(5)
+    : digits.startsWith('237')
+      ? digits.slice(3)
+      : digits;
+  if (/^62[01]/.test(nationalCandidate)) {
+    throw new AppError(400, 'Les numéros commençant par 620 ou 621 ne sont pas acceptés.');
+  }
+
   const parsed = parsePhoneNumberFromString(trimmed, 'CM');
   if (!parsed || !parsed.isValid() || parsed.country !== 'CM') {
     throw new AppError(400, 'Numéro de téléphone camerounais invalide.');
   }
 
+  const national = parsed.nationalNumber;
   const type = parsed.getType();
   const isMobile = type === 'MOBILE' || type === 'FIXED_LINE_OR_MOBILE';
-  const national = parsed.nationalNumber;
 
   if (!isMobile || !/^6\d{8}$/.test(national)) {
     throw new AppError(

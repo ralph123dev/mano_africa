@@ -2,6 +2,7 @@ import type { NextFunction, Request, Response } from 'express';
 
 export interface OtpService {
   requestOtp(rawPhone: string, ip?: string): Promise<void>;
+  getDevOtp(rawPhone: string): Promise<string | null>;
   verifyOtp(
     rawPhone: string,
     code: string
@@ -45,5 +46,15 @@ export function createAuthController(otpService: OtpService) {
     }
   }
 
-  return { requestOtp, resendOtp, verifyOtp };
+  async function getDevOtp(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { phone } = req.body as { phone: string };
+      const code = await otpService.getDevOtp(phone);
+      res.status(200).json({ success: true, code });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  return { requestOtp, resendOtp, getDevOtp, verifyOtp };
 }

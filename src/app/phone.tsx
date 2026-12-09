@@ -63,7 +63,8 @@ export default function PhoneScreen() {
   const [sheetOffset] = useState(() => new Animated.Value(360));
   const [backdropOpacity] = useState(() => new Animated.Value(0));
   const insets = useSafeAreaInsets();
-  const isValid = /^6\d{8}$/.test(digits);
+  const hasRestrictedPrefix = /^62[01]/.test(digits);
+  const isValid = /^6\d{8}$/.test(digits) && !hasRestrictedPrefix;
 
   useEffect(() => {
     if (!errorMessage) return;
@@ -178,6 +179,11 @@ export default function PhoneScreen() {
                     accessibilityLabel="Numéro de téléphone"
                   />
                 </View>
+                {hasRestrictedPrefix ? (
+                  <Text accessibilityRole="alert" style={styles.validationError}>
+                    Les numéros commençant par 620 ou 621 ne sont pas acceptés.
+                  </Text>
+                ) : null}
               </View>
 
               <Pressable
@@ -308,6 +314,11 @@ const styles = StyleSheet.create({
     flex: 1,
     fontSize: 18,
     color: COLORS.inputText,
+  },
+  validationError: {
+    marginTop: 8,
+    color: COLORS.error,
+    fontSize: 13,
   },
   fieldText: {
     fontSize: 18,

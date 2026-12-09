@@ -26,12 +26,15 @@ export default function TabLayout() {
         headerShown: false,
         tabBarActiveTintColor: '#105133',
         tabBarInactiveTintColor: '#777F79',
-        tabBarShowLabel: false,
+        tabBarShowLabel: true,
+        tabBarLabelStyle: { fontSize: 10, marginTop: 2 },
         tabBarItemStyle: { justifyContent: 'center' },
+
         tabBarStyle: {
-          height: 64,
-          paddingTop: 0,
-          paddingBottom: 0,
+          height: 92,
+          marginBottom: 8,
+          paddingTop: 5,
+          paddingBottom: 5,
           borderTopColor: '#E8ECE9',
           backgroundColor: '#FFFFFF',
         },
@@ -45,24 +48,26 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="favoris"
+        name="notes"
         options={{
-          title: 'Favoris',
-          tabBarIcon: ({ color }) => <TabIcon source={icons.favoris} color={color} />,
+          title: 'Demandes',
+          tabBarIcon: ({ color }) => <TabIcon source={icons.notes} color={color} />,
         }}
       />
       <Tabs.Screen
         name="messages"
         options={{
           title: 'Messages',
+          tabBarBadge: 1,
+          tabBarBadgeStyle: { backgroundColor: '#C83E36', color: '#FFFFFF' },
           tabBarIcon: ({ color }) => <TabIcon source={icons.messages} color={color} />,
         }}
       />
       <Tabs.Screen
-        name="notes"
+        name="favoris"
         options={{
-          title: 'Notes',
-          tabBarIcon: ({ color }) => <TabIcon source={icons.notes} color={color} />,
+          title: 'Favoris',
+          tabBarIcon: ({ color }) => <TabIcon source={icons.favoris} color={color} />,
         }}
       />
       <Tabs.Screen

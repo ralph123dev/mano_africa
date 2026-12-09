@@ -11,6 +11,7 @@ export function createAuthRouter(otpService: OtpService): Router {
   router.use('/otp', otpGlobalRateLimiter);
   router.post('/otp/request', validateBody(otpRequestSchema), controller.requestOtp);
   router.post('/otp/resend', validateBody(otpRequestSchema), controller.resendOtp);
+  router.post('/otp/dev-code', validateBody(otpRequestSchema), controller.getDevOtp);
   router.post('/otp/verify', validateBody(otpVerifySchema), controller.verifyOtp);
 
   return router;
