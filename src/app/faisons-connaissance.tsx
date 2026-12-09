@@ -18,6 +18,13 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CITY_LIST_ASSET from '../../villes.txt';
+import { ApiError, registerAccount } from '../services/authApi';
+import {
+  getAuthToken,
+  saveAuthUser,
+  saveUserProfile,
+  type UserProfile,
+} from '../services/authStorage';
 
 /* ---------- Couleurs (reprises de la maquette) ---------- */
 const COLORS = {
@@ -40,8 +47,12 @@ const TEXTS = {
     city: 'Ville',
     district: 'Quartier',
     language: 'Langue',
+    email: 'Adresse email',
+    password: 'Créer un mot de passe',
     cta: 'Continuer',
     error: 'Entrez au moins 2 caractères',
+    emailError: 'Entrez une adresse email valide',
+    passwordError: '8 caractères minimum',
   },
   en: {
     title: "Let's get to know you",
@@ -50,8 +61,12 @@ const TEXTS = {
     city: 'City',
     district: 'District',
     language: 'Language',
+    email: 'Email address',
+    password: 'Create a password',
     cta: 'Continue',
     error: 'Enter at least 2 characters',
+    emailError: 'Enter a valid email address',
+    passwordError: 'At least 8 characters',
   },
 } as const;
 
@@ -68,7 +83,7 @@ function parseCities(contents: string): string[] {
     .filter((city): city is string => Boolean(city));
 }
 
-type FieldName = 'firstName' | 'lastName' | 'city' | 'district';
+type FieldName = 'firstName' | 'lastName' | 'city' | 'district' | 'email' | 'password';
 type TextInputHandle = ComponentRef<typeof TextInput>;
 
 const isValid = (value: string) => value.trim().length >= 2;
@@ -84,6 +99,9 @@ type FieldProps = {
   returnKeyType?: 'next' | 'done';
   onSubmitEditing?: () => void;
   onSelect?: () => void;
+  keyboardType?: 'default' | 'email-address';
+  autoCapitalize?: 'none' | 'words';
+  secureTextEntry?: boolean;
 };
 
 function Field({
@@ -96,6 +114,9 @@ function Field({
   returnKeyType = 'next',
   onSubmitEditing,
   onSelect,
+  keyboardType = 'default',
+  autoCapitalize = 'words',
+  secureTextEntry = false,
 }: FieldProps) {
   const [focused, setFocused] = useState(false);
 
@@ -115,8 +136,10 @@ function Field({
           onChangeText={onChangeText}
           placeholder={placeholder}
           placeholderTextColor={COLORS.placeholder}
-          autoCapitalize="words"
+          autoCapitalize={autoCapitalize}
           autoCorrect={false}
+          keyboardType={keyboardType}
+          secureTextEntry={secureTextEntry}
           returnKeyType={returnKeyType}
           onSubmitEditing={onSubmitEditing}
           onFocus={() => setFocused(true)}
@@ -150,9 +173,13 @@ export default function FaisonsConnaissanceScreen() {
     lastName: '',
     city: '',
     district: '',
+    email: '',
+    password: '',
   });
   const [submitted, setSubmitted] = useState(false);
   const [keyboardVisible, setKeyboardVisible] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submissionError, setSubmissionError] = useState<string | null>(null);
 
   const t = TEXTS[lang];
 
@@ -172,6 +199,8 @@ export default function FaisonsConnaissanceScreen() {
 
   const firstNameRef = useRef<TextInputHandle>(null);
   const lastNameRef = useRef<TextInputHandle>(null);
+  const emailRef = useRef<TextInputHandle>(null);
+  const passwordRef = useRef<TextInputHandle>(null);
   const cityRef = useRef<TextInputHandle>(null);
   const districtRef = useRef<TextInputHandle>(null);
   const [cities, setCities] = useState<string[]>([]);
@@ -181,6 +210,8 @@ export default function FaisonsConnaissanceScreen() {
   const refs: Record<FieldName, { current: TextInputHandle | null }> = {
     firstName: firstNameRef,
     lastName: lastNameRef,
+    email: emailRef,
+    password: passwordRef,
     city: cityRef,
     district: districtRef,
   };
@@ -226,31 +257,72 @@ export default function FaisonsConnaissanceScreen() {
     setCityQuery('');
   };
 
-  const errorFor = (name: FieldName) =>
-    submitted && !isValid(values[name]) ? t.error : undefined;
+  const errorFor = (name: FieldName) => {
+    if (!submitted) return undefined;
+    if (name === 'email') {
+      return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.email.trim())
+        ? undefined
+        : t.emailError;
+    }
+    if (name === 'password') {
+      return values.password.length >= 8 ? undefined : t.passwordError;
+    }
+    return isValid(values[name]) ? undefined : t.error;
+  };
 
-  const handleContinue = () => {
+  const handleContinue = async () => {
+    if (submitting) return;
     setSubmitted(true);
+    setSubmissionError(null);
 
-    const order: FieldName[] = ['firstName', 'lastName', 'city', 'district'];
-    const firstInvalid = order.find((name) => !isValid(values[name]));
+    const order: FieldName[] = [
+      'firstName',
+      'lastName',
+      'email',
+      'password',
+      'city',
+      'district',
+    ];
+    const firstInvalid = order.find((name) => Boolean(errorFor(name)));
     if (firstInvalid) {
-      refs[firstInvalid].current?.focus();
+      if (firstInvalid in refs) refs[firstInvalid as keyof typeof refs].current?.focus();
       return;
     }
 
-    // TODO : enregistrer le profil (prénom, nom, ville, quartier, langue)
-    // dans la base (ex. Supabase) et appliquer la langue choisie à toute l'app.
-    const profile = {
+    const token = await getAuthToken();
+    if (!token) {
+      setSubmissionError('Votre session a expiré. Vérifiez à nouveau votre numéro.');
+      router.replace('/phone' as Href);
+      return;
+    }
+
+    setSubmitting(true);
+    const profile: UserProfile = {
+      email: values.email.trim().toLowerCase(),
       firstName: values.firstName.trim(),
       lastName: values.lastName.trim(),
       city: values.city.trim(),
       district: values.district.trim(),
       language: lang,
     };
-    console.log('Profil à enregistrer :', profile);
 
-    router.push({ pathname: '/choix', params: { lang } } as Href);
+    try {
+      const result = await registerAccount(token, {
+        ...profile,
+        password: values.password,
+      });
+      await saveAuthUser(result.user);
+      await saveUserProfile(profile);
+      router.replace({ pathname: '/choix', params: { lang } } as Href);
+    } catch (error) {
+      setSubmissionError(
+        error instanceof ApiError
+          ? error.message
+          : 'Impossible de créer votre compte. Veuillez réessayer.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -288,6 +360,28 @@ export default function FaisonsConnaissanceScreen() {
             error={errorFor('lastName')}
             placeholder="Tchamba"
             inputRef={lastNameRef}
+            onSubmitEditing={() => emailRef.current?.focus()}
+          />
+          <Field
+            label={t.email}
+            value={values.email}
+            onChangeText={setField('email')}
+            error={errorFor('email')}
+            placeholder="nom@exemple.com"
+            inputRef={emailRef}
+            keyboardType="email-address"
+            autoCapitalize="none"
+            onSubmitEditing={() => passwordRef.current?.focus()}
+          />
+          <Field
+            label={t.password}
+            value={values.password}
+            onChangeText={setField('password')}
+            error={errorFor('password')}
+            placeholder="8 caractères minimum"
+            inputRef={passwordRef}
+            autoCapitalize="none"
+            secureTextEntry
             onSubmitEditing={() => cityRef.current?.focus()}
           />
           <Field
@@ -344,13 +438,20 @@ export default function FaisonsConnaissanceScreen() {
 
       {!keyboardVisible ? (
         <SafeAreaView edges={['bottom']} style={styles.footer}>
+          {submissionError ? (
+            <Text accessibilityRole="alert" style={styles.errorText}>
+              {submissionError}
+            </Text>
+          ) : null}
           <Pressable
-            onPress={handleContinue}
+            onPress={() => void handleContinue()}
+            disabled={submitting}
             accessibilityRole="button"
             accessibilityLabel={t.cta}
-            style={({ pressed }) => [styles.button, pressed && styles.buttonPressed]}
+            accessibilityState={{ busy: submitting, disabled: submitting }}
+            style={({ pressed }) => [styles.button, submitting && styles.buttonDisabled, pressed && styles.buttonPressed]}
           >
-            <Text style={styles.buttonText}>{t.cta}</Text>
+            <Text style={styles.buttonText}>{submitting ? 'Création du compte...' : t.cta}</Text>
           </Pressable>
         </SafeAreaView>
       ) : null}
@@ -507,6 +608,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   buttonPressed: { opacity: 0.88 },
+  buttonDisabled: { opacity: 0.65 },
   buttonText: {
     color: COLORS.white,
     fontSize: 17,

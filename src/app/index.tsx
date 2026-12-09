@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   AccessibilityInfo,
   Animated,
@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { getAuthToken, getUserProfile } from '../services/authStorage';
 const logo = require('../assets/img/logo.png');
 
 const LOGO_SIZE = 180;
@@ -24,6 +25,27 @@ export default function WelcomeScreen() {
   const [buttonOpacity] = useState(() => new Animated.Value(0));
   const [buttonLift] = useState(() => new Animated.Value(16));
   const [showButton, setShowButton] = useState(false);
+
+  const handleContinue = useCallback(async () => {
+    const token = await getAuthToken();
+    if (!token) {
+      router.replace('/(tabs)');
+      return;
+    }
+    const profile = await getUserProfile();
+    router.replace(profile ? '/(tabs)' : '/faisons-connaissance');
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    void Promise.all([getAuthToken(), getUserProfile()]).then(([token, profile]) => {
+      if (!active || !token) return;
+      router.replace(profile ? '/(tabs)' : '/faisons-connaissance');
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -144,7 +166,7 @@ export default function WelcomeScreen() {
                 styles.button,
                 pressed && styles.buttonPressed,
               ]}
-              onPress={() => router.replace('/(tabs)')}
+              onPress={() => void handleContinue()}
             >
               <Text style={styles.buttonText}>Continuer</Text>
             </Pressable>

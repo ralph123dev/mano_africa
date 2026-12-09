@@ -21,7 +21,37 @@ export function createDatabase(dbPath: string): DatabaseInstance {
     CREATE TABLE IF NOT EXISTS users (
       id INTEGER PRIMARY KEY AUTOINCREMENT,
       phone TEXT NOT NULL UNIQUE,
-      created_at INTEGER NOT NULL
+      created_at INTEGER NOT NULL,
+      email TEXT,
+      password_hash TEXT,
+      first_name TEXT,
+      last_name TEXT,
+      city TEXT,
+      district TEXT,
+      language TEXT,
+      role TEXT NOT NULL DEFAULT 'client',
+      expert_status TEXT NOT NULL DEFAULT 'none',
+      profile_photo_path TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS expert_applications (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER NOT NULL UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+      email TEXT NOT NULL,
+      professional_name TEXT NOT NULL,
+      age INTEGER NOT NULL,
+      gender TEXT NOT NULL,
+      profile_photo_path TEXT NOT NULL,
+      cni_recto_path TEXT NOT NULL,
+      cni_verso_path TEXT NOT NULL,
+      neighborhood_proof_path TEXT NOT NULL,
+      professional_doc_path TEXT NOT NULL,
+      portfolio_photo_1_path TEXT NOT NULL,
+      portfolio_photo_2_path TEXT NOT NULL,
+      portfolio_photo_3_path TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL
     );
 
     CREATE TABLE IF NOT EXISTS otp_codes (
@@ -45,6 +75,33 @@ export function createDatabase(dbPath: string): DatabaseInstance {
 
     CREATE INDEX IF NOT EXISTS idx_otp_expires
       ON otp_codes (expires_at);
+  `);
+
+  const userColumns = db.prepare('PRAGMA table_info(users)').all() as { name: string }[];
+  const existingColumns = new Set(userColumns.map(({ name }) => name));
+  const profileColumns = [
+    ['email', 'TEXT'],
+    ['password_hash', 'TEXT'],
+    ['first_name', 'TEXT'],
+    ['last_name', 'TEXT'],
+    ['city', 'TEXT'],
+    ['district', 'TEXT'],
+    ['language', 'TEXT'],
+    ['role', "TEXT NOT NULL DEFAULT 'client'"],
+    ['expert_status', "TEXT NOT NULL DEFAULT 'none'"],
+    ['profile_photo_path', 'TEXT'],
+  ] as const;
+
+  for (const [name, type] of profileColumns) {
+    if (!existingColumns.has(name)) {
+      db.exec(`ALTER TABLE users ADD COLUMN ${name} ${type}`);
+    }
+  }
+
+  db.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email
+      ON users (email COLLATE NOCASE)
+      WHERE email IS NOT NULL;
   `);
 
   return db;

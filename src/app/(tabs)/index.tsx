@@ -113,31 +113,30 @@ export default function HomeTab() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
+      <View style={styles.header}>
+        <View style={styles.headerTop}>
+          <Image source={require('../../assets/img/logo.png')} style={styles.logo} />
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: cityPickerVisible }}
+            onPress={() => setCityPickerVisible(true)}
+            style={styles.locationButton}
+          >
+            <Text style={styles.locationText}>{selectedCity}</Text>
+            <Image
+              source={require('../../assets/icones/flaticon-chevron-down.png')}
+              resizeMode="contain"
+              style={styles.locationChevron}
+            />
+          </Pressable>
+        </View>
+        <Text style={styles.greeting}>Bonjour Aïcha 👋</Text>
+      </View>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       >
-        <View style={styles.header}>
-          <View style={styles.headerTop}>
-            <Image source={require('../../assets/img/logo.png')} style={styles.logo} />
-            <Pressable
-              accessibilityRole="button"
-              accessibilityState={{ expanded: cityPickerVisible }}
-              onPress={() => setCityPickerVisible(true)}
-              style={styles.locationButton}
-            >
-              <Text style={styles.locationText}>{selectedCity}</Text>
-              <Image
-                source={require('../../assets/icones/flaticon-chevron-down.png')}
-                resizeMode="contain"
-                style={styles.locationChevron}
-              />
-            </Pressable>
-          </View>
-          <Text style={styles.greeting}>Bonjour Aïcha 👋</Text>
-        </View>
-
         <View style={styles.content}>
           <View style={styles.searchBox}>
             <Text style={styles.searchIcon}>⌕</Text>

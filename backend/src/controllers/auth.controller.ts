@@ -10,6 +10,22 @@ export interface OtpService {
     token: string;
     user: { id: number; phone: string; createdAt: number };
   }>;
+  completeRegistration(
+    userId: number,
+    details: {
+      email: string;
+      password: string;
+      firstName: string;
+      lastName: string;
+      city: string;
+      district: string;
+      language: 'fr' | 'en';
+    }
+  ): Promise<{ user: Record<string, unknown> }>;
+  login(email: string, password: string): Promise<{
+    token: string;
+    user: Record<string, unknown>;
+  }>;
 }
 
 export function createAuthController(otpService: OtpService) {
@@ -56,5 +72,31 @@ export function createAuthController(otpService: OtpService) {
     }
   }
 
-  return { requestOtp, resendOtp, getDevOtp, verifyOtp };
+  async function completeRegistration(
+    req: Request,
+    res: Response,
+    next: NextFunction
+  ): Promise<void> {
+    try {
+      const result = await otpService.completeRegistration(
+        res.locals.userId as number,
+        req.body
+      );
+      res.status(200).json({ success: true, user: result.user });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  async function login(req: Request, res: Response, next: NextFunction): Promise<void> {
+    try {
+      const { email, password } = req.body as { email: string; password: string };
+      const result = await otpService.login(email, password);
+      res.status(200).json({ success: true, ...result });
+    } catch (error) {
+      next(error);
+    }
+  }
+
+  return { requestOtp, resendOtp, getDevOtp, verifyOtp, completeRegistration, login };
 }

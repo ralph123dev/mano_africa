@@ -62,13 +62,14 @@ async function startTestServer(options: {
   };
 }
 
-async function postJson(baseUrl: string, path: string, body: unknown) {
+async function postJson(baseUrl: string, path: string, body: unknown, token?: string) {
   const testIp = `192.0.2.${(Number(new URL(baseUrl).port) % 253) + 1}`;
   const response = await fetch(`${baseUrl}${path}`, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
       'X-Forwarded-For': testIp,
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
     },
     body: JSON.stringify(body),
   });
@@ -169,6 +170,95 @@ describe('OTP Auth Backend (Cameroun + Infobip)', () => {
     assert.equal(reuseRes.status, 400);
     assert.equal(reuseRes.json.success, false);
     assert.equal(reuseRes.json.message, 'Code invalide ou expiré.');
+  });
+
+  it('registers profile credentials and authenticates by email and password', async () => {
+    const ctx = await startTestServer({
+      config: {
+        nodeEnv: 'development',
+        devOtpTestPhone: '+237677123456',
+        devOtpTestCode: '123456',
+      },
+    });
+    cleanups.push(ctx.close);
+
+    await postJson(ctx.baseUrl, '/auth/otp/request', { phone: '+237677123456' });
+    const verified = await postJson(ctx.baseUrl, '/auth/otp/verify', {
+      phone: '+237677123456',
+      code: '123456',
+    });
+    assert.equal(verified.status, 200);
+    const token = verified.json.token as string;
+
+    const details = {
+      email: 'Aicha@example.com',
+      password: 'mot-de-passe-solide',
+      firstName: 'Aïcha',
+      lastName: 'Tchamba',
+      city: 'Douala',
+      district: 'Bonapriso',
+      language: 'fr',
+    };
+    const registered = await postJson(ctx.baseUrl, '/auth/register', details, token);
+    assert.equal(registered.status, 200);
+    assert.equal(registered.json.success, true);
+    assert.equal((registered.json.user as Record<string, unknown>).email, 'aicha@example.com');
+
+    const stored = ctx.db
+      .prepare('SELECT password_hash FROM users WHERE phone = ?')
+      .get('+237677123456') as { password_hash: string };
+    assert.notEqual(stored.password_hash, details.password);
+    assert.equal(stored.password_hash.startsWith('$2'), true);
+
+    const loggedIn = await postJson(ctx.baseUrl, '/auth/login', {
+      email: 'AICHA@example.com',
+      password: details.password,
+    });
+    assert.equal(loggedIn.status, 200);
+    assert.equal(typeof loggedIn.json.token, 'string');
+    assert.equal((loggedIn.json.user as Record<string, unknown>).firstName, 'Aïcha');
+
+    const wrongPassword = await postJson(ctx.baseUrl, '/auth/login', {
+      email: details.email,
+      password: 'incorrect',
+    });
+    assert.equal(wrongPassword.status, 401);
+    assert.equal(wrongPassword.json.message, 'Email ou mot de passe incorrect.');
+  });
+
+  it('rejects duplicate email addresses during registration', async () => {
+    const ctx = await startTestServer({});
+    cleanups.push(ctx.close);
+
+    await postJson(ctx.baseUrl, '/auth/otp/request', { phone: '+237677123456' });
+    const verified = await postJson(ctx.baseUrl, '/auth/otp/verify', {
+      phone: '+237677123456',
+      code: extractOtp(ctx.capturedSms[0].text),
+    });
+    const firstToken = verified.json.token as string;
+    const details = {
+      email: 'duplicate@example.com',
+      password: 'mot-de-passe-solide',
+      firstName: 'Aïcha',
+      lastName: 'Tchamba',
+      city: 'Douala',
+      district: 'Bonapriso',
+      language: 'fr',
+    };
+    assert.equal((await postJson(ctx.baseUrl, '/auth/register', details, firstToken)).status, 200);
+
+    await postJson(ctx.baseUrl, '/auth/otp/request', { phone: '+237677123457' });
+    const secondVerified = await postJson(ctx.baseUrl, '/auth/otp/verify', {
+      phone: '+237677123457',
+      code: extractOtp(ctx.capturedSms[1].text),
+    });
+    const duplicate = await postJson(
+      ctx.baseUrl,
+      '/auth/register',
+      details,
+      secondVerified.json.token as string
+    );
+    assert.equal(duplicate.status, 409);
   });
 
   it('auto-fills the fixed OTP only for the configured development phone', async () => {

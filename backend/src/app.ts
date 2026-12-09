@@ -1,8 +1,11 @@
 import cors from 'cors';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import helmet from 'helmet';
+import path from 'node:path';
 import type { DatabaseInstance } from './db/database';
 import { createAuthRouter } from './routes/auth.routes';
+import { createExpertRouter } from './routes/expert.routes';
+import { createExpertService } from './services/expert.service';
 import { createInfobipService, type SendSmsFn } from './services/infobip.service';
 import { createOtpService } from './services/otp.service';
 import { AppError } from './utils/errors';
@@ -28,9 +31,16 @@ export interface CreateAppOptions {
   config: AppConfig;
   sendSmsOverride?: SendSmsFn;
   now?: () => number;
+  uploadsDir?: string;
 }
 
-export function createApp({ db, config, sendSmsOverride, now }: CreateAppOptions) {
+export function createApp({
+  db,
+  config,
+  sendSmsOverride,
+  now,
+  uploadsDir,
+}: CreateAppOptions) {
   const app = express();
 
   app.set('trust proxy', 1);
@@ -74,11 +84,19 @@ export function createApp({ db, config, sendSmsOverride, now }: CreateAppOptions
     now,
   });
 
+  const expertService = createExpertService({ db, now });
+  const resolvedUploadsDir =
+    uploadsDir ?? path.resolve(__dirname, '../uploads/experts');
+
   app.get('/health', (_req, res) => {
     res.status(200).json({ status: 'ok' });
   });
 
-  app.use('/auth', createAuthRouter(otpService));
+  app.use('/auth', createAuthRouter(otpService, config.jwtSecret));
+  app.use(
+    '/expert',
+    createExpertRouter(expertService, config.jwtSecret, resolvedUploadsDir)
+  );
 
   app.use((_req, res) => {
     res.status(404).json({ success: false, message: 'Route introuvable.' });

@@ -19,11 +19,19 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Autorisez Môna Africa à accéder à vos photos pour ajouter une photo de profil.",
-          "cameraPermission": false,
+          "photosPermission": "Autorisez Môna Africa à accéder à vos photos pour ajouter vos images.",
+          "cameraPermission": "Autorisez Môna Africa à utiliser la caméra pour prendre des photos de vos documents et réalisations.",
           "microphonePermission": false
         }
-      ]
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "Autorisez Môna Africa à utiliser votre caméra avant pour le selfie de vérification.",
+          "recordAudioAndroid": false
+        }
+      ],
+      "expo-document-picker"
     ],
     "experiments": {
       "typedRoutes": true,

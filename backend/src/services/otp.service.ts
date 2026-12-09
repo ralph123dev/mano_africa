@@ -42,6 +42,26 @@ interface UserRow {
   id: number;
   phone: string;
   created_at: number;
+  email?: string | null;
+  password_hash?: string | null;
+  first_name?: string | null;
+  last_name?: string | null;
+  city?: string | null;
+  district?: string | null;
+  language?: string | null;
+  role?: string | null;
+  expert_status?: string | null;
+  profile_photo_path?: string | null;
+}
+
+interface RegistrationDetails {
+  email: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+  city: string;
+  district: string;
+  language: 'fr' | 'en';
 }
 
 export interface VerifyOtpResult {
@@ -134,6 +154,26 @@ export function createOtpService({
 
   const findUserByPhoneStmt = db.prepare<[string], UserRow>(`
     SELECT id, phone, created_at FROM users WHERE phone = ?
+  `);
+
+  const findUserByIdStmt = db.prepare<[number], UserRow>('SELECT * FROM users WHERE id = ?');
+  const findUserByEmailStmt = db.prepare<[string], UserRow>(
+    'SELECT * FROM users WHERE email = ? COLLATE NOCASE'
+  );
+  const updateRegistrationStmt = db.prepare<[
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+    number
+  ]>(`
+    UPDATE users
+    SET email = ?, password_hash = ?, first_name = ?, last_name = ?,
+        city = ?, district = ?, language = ?
+    WHERE id = ?
   `);
 
   async function requestOtp(rawPhone: string, ip?: string): Promise<void> {
@@ -299,5 +339,72 @@ export function createOtpService({
     return devOtpCode;
   }
 
-  return { requestOtp, verifyOtp, getDevOtp };
+  function serializeUser(user: UserRow): Record<string, unknown> {
+    return {
+      id: user.id,
+      phone: user.phone,
+      createdAt: user.created_at,
+      email: user.email ?? null,
+      firstName: user.first_name ?? null,
+      lastName: user.last_name ?? null,
+      city: user.city ?? null,
+      district: user.district ?? null,
+      language: user.language ?? 'fr',
+      role: user.role ?? 'client',
+      expertStatus: user.expert_status ?? 'none',
+      profilePhotoFile: user.profile_photo_path ?? null,
+    };
+  }
+
+  async function completeRegistration(
+    userId: number,
+    details: RegistrationDetails
+  ): Promise<{ user: Record<string, unknown> }> {
+    const existing = findUserByEmailStmt.get(details.email);
+    if (existing && existing.id !== userId) {
+      throw new AppError(409, 'Cette adresse email est déjà utilisée.');
+    }
+
+    const passwordHash = await bcrypt.hash(details.password, BCRYPT_ROUNDS);
+    try {
+      updateRegistrationStmt.run(
+        details.email.toLowerCase(),
+        passwordHash,
+        details.firstName,
+        details.lastName,
+        details.city,
+        details.district,
+        details.language,
+        userId
+      );
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('UNIQUE constraint failed')) {
+        throw new AppError(409, 'Cette adresse email est déjà utilisée.');
+      }
+      throw error;
+    }
+
+    const user = findUserByIdStmt.get(userId);
+    if (!user) throw new AppError(404, 'Compte introuvable.');
+    return { user: serializeUser(user) };
+  }
+
+  async function login(email: string, password: string) {
+    const user = findUserByEmailStmt.get(email);
+    if (!user?.password_hash || !(await bcrypt.compare(password, user.password_hash))) {
+      throw new AppError(401, 'Email ou mot de passe incorrect.');
+    }
+
+    const signOptions: SignOptions = {
+      expiresIn: config.jwtExpiresIn as SignOptions['expiresIn'],
+    };
+    const token = jwt.sign(
+      { sub: String(user.id), phone: user.phone },
+      config.jwtSecret,
+      signOptions
+    );
+    return { token, user: serializeUser(user) };
+  }
+
+  return { requestOtp, verifyOtp, getDevOtp, completeRegistration, login };
 }
