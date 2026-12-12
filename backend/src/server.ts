@@ -18,8 +18,10 @@ const app = createApp({
     jwtSecret: env.JWT_SECRET,
     jwtExpiresIn: env.JWT_EXPIRES_IN,
     nodeEnv: env.NODE_ENV,
+    otpSmsEnabled: env.OTP_SMS_ENABLED,
     devOtpTestPhone: env.OTP_DEV_TEST_PHONE,
     devOtpTestCode: env.OTP_DEV_TEST_CODE,
+    devOtpAutoOtp: env.OTP_DEV_AUTO_OTP,
   },
 });
 

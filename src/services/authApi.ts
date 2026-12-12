@@ -145,6 +145,7 @@ async function sendRequest<TResponse>(
 export interface OtpRequestResponse {
   success: true;
   message: string;
+  autoCode?: string;
 }
 
 export interface OtpVerifyResponse {

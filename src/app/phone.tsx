@@ -113,10 +113,16 @@ export default function PhoneScreen() {
 
     const e164Phone = `${COUNTRY_CODE}${digits}`;
     try {
-      await requestOtp(e164Phone);
+      const response = await requestOtp(e164Phone);
+      if (response.autoCode) {
+        console.log(`[OTP] Code généré pour ${e164Phone} : ${response.autoCode}`);
+      }
       router.push({
         pathname: '/otp',
-        params: { phone: e164Phone },
+        params: {
+          phone: e164Phone,
+          ...(response.autoCode ? { autoCode: response.autoCode } : {}),
+        },
       });
     } catch (error) {
       const message =
@@ -152,7 +158,7 @@ export default function PhoneScreen() {
 
                 <Text style={styles.title}>{'Votre numéro\nde téléphone'}</Text>
                 <Text style={styles.subtitle}>
-                  Nous vous envoyons un code par SMS.
+                  Un code de vérification sera nécessaire pour continuer.
                 </Text>
 
                 <View style={styles.row}>
@@ -200,7 +206,7 @@ export default function PhoneScreen() {
                 {loading ? (
                   <ActivityIndicator color={COLORS.bg} />
                 ) : (
-                  <Text style={styles.buttonText}>Recevoir le code</Text>
+                  <Text style={styles.buttonText}>Suivant</Text>
                 )}
               </Pressable>
             </View>

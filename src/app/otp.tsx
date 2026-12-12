@@ -2,18 +2,18 @@ import { router, useLocalSearchParams, type Href } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import {
-    ActivityIndicator,
-    Keyboard,
-    KeyboardAvoidingView,
-    Platform,
-    Pressable,
-    StyleSheet,
-    Text,
-    TextInput,
-    View,
+  ActivityIndicator,
+  Keyboard,
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { ApiError, getDevOtp, resendOtp, verifyOtp } from '../services/authApi';
+import { ApiError, resendOtp, verifyOtp } from '../services/authApi';
 import { saveAuthSession } from '../services/authStorage';
 
 const COLORS = {
@@ -31,18 +31,46 @@ const COLORS = {
 
 const CODE_LENGTH = 6;
 const RESEND_COOLDOWN_SECONDS = 60;
-const DEV_OTP_AUTOFILL_DELAY_MS = 10_000;
+const AUTO_FILL_DELAY_SECONDS = 5;
 
 export default function OtpScreen() {
-  const { phone } = useLocalSearchParams<{ phone?: string | string[] }>();
+  const { phone, autoCode } = useLocalSearchParams<{
+    phone?: string | string[];
+    autoCode?: string | string[];
+  }>();
   const phoneNumber = Array.isArray(phone) ? phone[0] : phone;
+  const rawAutoCode = Array.isArray(autoCode) ? autoCode[0] : autoCode;
+  const initialAutoCode =
+    rawAutoCode && /^\d{6}$/.test(rawAutoCode) ? rawAutoCode : '';
+
   const [code, setCode] = useState('');
+  const [pendingAutoCode, setPendingAutoCode] = useState(initialAutoCode);
+  const [autoFillCountdown, setAutoFillCountdown] = useState(
+    initialAutoCode ? AUTO_FILL_DELAY_SECONDS : 0,
+  );
   const [loading, setLoading] = useState(false);
   const [resending, setResending] = useState(false);
   const [countdown, setCountdown] = useState(RESEND_COOLDOWN_SECONDS);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const isValid = /^\d{6}$/.test(code) && Boolean(phoneNumber);
+
+  useEffect(() => {
+    if (!pendingAutoCode) return;
+
+    const timer = setTimeout(() => {
+      if (autoFillCountdown <= 1) {
+        setCode(pendingAutoCode);
+        setPendingAutoCode('');
+        setAutoFillCountdown(0);
+        setStatusMessage('Code renseigné automatiquement. Cliquez sur Suivant.');
+        return;
+      }
+      setAutoFillCountdown((prev) => prev - 1);
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [pendingAutoCode, autoFillCountdown]);
 
   useEffect(() => {
     if (countdown <= 0) return;
@@ -52,35 +80,15 @@ export default function OtpScreen() {
     return () => clearInterval(timer);
   }, [countdown]);
 
-  useEffect(() => {
-    if (!__DEV__ || !phoneNumber) return;
-
-    let active = true;
-    const timeout = setTimeout(() => {
-      void getDevOtp(phoneNumber)
-        .then(({ code: devCode }) => {
-          if (active && devCode) {
-            setCode((currentCode) => currentCode || devCode);
-          }
-        })
-        .catch(() => {});
-    }, DEV_OTP_AUTOFILL_DELAY_MS);
-
-    return () => {
-      active = false;
-      clearTimeout(timeout);
-    };
-  }, [phoneNumber]);
-
-  const handleSubmit = async (submittedCode = code) => {
-    if (!/^\d{6}$/.test(submittedCode) || !phoneNumber || loading || resending) return;
+  const handleSubmit = async () => {
+    if (!isValid || !phoneNumber || loading || resending) return;
     Keyboard.dismiss();
     setErrorMessage(null);
     setStatusMessage(null);
     setLoading(true);
 
     try {
-      const result = await verifyOtp(phoneNumber, submittedCode);
+      const result = await verifyOtp(phoneNumber, code);
       await saveAuthSession(result.token, result.user);
       setStatusMessage('Code vérifié avec succès.');
       router.replace('/faisons-connaissance' as Href);
@@ -100,9 +108,16 @@ export default function OtpScreen() {
     setResending(true);
 
     try {
-      await resendOtp(phoneNumber);
+      const response = await resendOtp(phoneNumber);
       setCountdown(RESEND_COOLDOWN_SECONDS);
-      setStatusMessage('Un nouveau code a été envoyé par SMS.');
+      if (response.autoCode && /^\d{6}$/.test(response.autoCode)) {
+        console.log(`[OTP] Nouveau code généré pour ${phoneNumber} : ${response.autoCode}`);
+        setCode('');
+        setPendingAutoCode(response.autoCode);
+        setAutoFillCountdown(AUTO_FILL_DELAY_SECONDS);
+      } else {
+        setStatusMessage('Un nouveau code a été envoyé par SMS.');
+      }
     } catch (error) {
       if (error instanceof ApiError && error.retryAfterSeconds) {
         setCountdown(error.retryAfterSeconds);
@@ -139,20 +154,22 @@ export default function OtpScreen() {
             <Text style={styles.title}>Vérifiez votre numéro</Text>
             <Text style={styles.subtitle}>
               {phoneNumber
-                ? `Entrez le code envoyé par SMS au ${phoneNumber}.`
-                : 'Entrez le code reçu par SMS.'}
+                ? initialAutoCode || pendingAutoCode
+                  ? `Code de vérification généré pour le ${phoneNumber}.`
+                  : `Entrez le code envoyé par SMS au ${phoneNumber}.`
+                : 'Entrez le code de vérification.'}
             </Text>
 
             <TextInput
               style={styles.codeInput}
               value={code}
               onChangeText={(text) => {
-                const nextCode = text.replace(/\D/g, '').slice(0, CODE_LENGTH);
-                setCode(nextCode);
-                if (errorMessage) setErrorMessage(null);
-                if (nextCode.length === CODE_LENGTH) {
-                  void handleSubmit(nextCode);
+                if (pendingAutoCode) {
+                  setPendingAutoCode('');
+                  setAutoFillCountdown(0);
                 }
+                setCode(text.replace(/\D/g, '').slice(0, CODE_LENGTH));
+                if (errorMessage) setErrorMessage(null);
               }}
               placeholder="• • • • • •"
               placeholderTextColor={COLORS.placeholder}
@@ -161,11 +178,10 @@ export default function OtpScreen() {
               textContentType="oneTimeCode"
               autoComplete="sms-otp"
               maxLength={CODE_LENGTH}
-              autoFocus
               editable={!loading}
               returnKeyType="done"
               onSubmitEditing={() => void handleSubmit()}
-              accessibilityLabel="Code de vérification reçu par SMS"
+              accessibilityLabel="Code de vérification à 6 chiffres"
             />
 
             {errorMessage ? (
@@ -174,7 +190,11 @@ export default function OtpScreen() {
               </Text>
             ) : null}
 
-            {statusMessage ? (
+            {pendingAutoCode && autoFillCountdown > 0 ? (
+              <Text accessibilityLiveRegion="polite" style={styles.waitingText}>
+                Apparition automatique du code dans {autoFillCountdown}s...
+              </Text>
+            ) : statusMessage ? (
               <Text accessibilityLiveRegion="polite" style={styles.successText}>
                 {statusMessage}
               </Text>
@@ -219,7 +239,7 @@ export default function OtpScreen() {
             {loading ? (
               <ActivityIndicator color={COLORS.bg} />
             ) : (
-              <Text style={styles.buttonText}>Vérifier le code</Text>
+              <Text style={styles.buttonText}>Suivant</Text>
             )}
           </Pressable>
         </View>
@@ -280,6 +300,13 @@ const styles = StyleSheet.create({
     fontSize: 13,
     lineHeight: 18,
     color: COLORS.error,
+    textAlign: 'center',
+  },
+  waitingText: {
+    marginTop: 12,
+    fontSize: 13,
+    lineHeight: 18,
+    color: COLORS.muted,
     textAlign: 'center',
   },
   successText: {

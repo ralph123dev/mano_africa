@@ -820,8 +820,8 @@ const styles = StyleSheet.create({
   signOutText: { color: '#A7352B', fontSize: 16, fontWeight: '700' },
   buttonDisabled: { opacity: 0.6 },
   accountTabBar: {
-    height: 92,
-    marginBottom: 8,
+    height: 100,
+    marginBottom: 24,
     paddingTop: 5,
     paddingBottom: 5,
     borderTopColor: '#E8ECE9',

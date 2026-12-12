@@ -32,7 +32,7 @@ export default function TabLayout() {
 
         tabBarStyle: {
           height: 92,
-          marginBottom: 8,
+          marginBottom: 24,
           paddingTop: 5,
           paddingBottom: 5,
           borderTopColor: '#E8ECE9',

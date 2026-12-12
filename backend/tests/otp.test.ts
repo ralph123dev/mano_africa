@@ -25,8 +25,10 @@ async function startTestServer(options: {
   sendSmsOverride?: (to: string, text: string) => Promise<void>;
   config?: {
     nodeEnv?: 'development' | 'test' | 'production';
+    otpSmsEnabled?: boolean;
     devOtpTestPhone?: string;
     devOtpTestCode?: string;
+    devOtpAutoOtp?: boolean;
   };
 }) {
   const db = createDatabase(':memory:');
@@ -261,12 +263,13 @@ describe('OTP Auth Backend (Cameroun + Infobip)', () => {
     assert.equal(duplicate.status, 409);
   });
 
-  it('auto-fills the fixed OTP only for the configured development phone', async () => {
+  it('auto-fills and verifies OTP for any development phone, but not in production', async () => {
     const ctx = await startTestServer({
       config: {
         nodeEnv: 'development',
         devOtpTestPhone: '+237677123456',
         devOtpTestCode: '123456',
+        devOtpAutoOtp: true,
       },
     });
     cleanups.push(ctx.close);
@@ -283,9 +286,14 @@ describe('OTP Auth Backend (Cameroun + Infobip)', () => {
       phone: '+237677123457',
     });
     assert.equal(otherPhoneCode.status, 200);
-    assert.equal(otherPhoneCode.json.code, null);
-    assert.equal(ctx.capturedSms.length, 1);
-    assert.equal(ctx.capturedSms[0].to, '+237677123457');
+    assert.equal(otherPhoneCode.json.code, '123456');
+    assert.equal(ctx.capturedSms.length, 0);
+
+    const otherPhoneVerified = await postJson(ctx.baseUrl, '/auth/otp/verify', {
+      phone: '+237677123457',
+      code: '123456',
+    });
+    assert.equal(otherPhoneVerified.status, 200);
 
     const verified = await postJson(ctx.baseUrl, '/auth/otp/verify', {
       phone: '+237677123456',
@@ -296,6 +304,26 @@ describe('OTP Auth Backend (Cameroun + Infobip)', () => {
       phone: '+237677123456',
     });
     assert.equal(consumedCode.json.code, null);
+
+    const production = await startTestServer({
+      config: {
+        nodeEnv: 'production',
+        devOtpTestPhone: '+237677123456',
+        devOtpTestCode: '123456',
+        devOtpAutoOtp: true,
+      },
+    });
+    cleanups.push(production.close);
+
+    await postJson(production.baseUrl, '/auth/otp/request', {
+      phone: '+237677123458',
+    });
+    const productionCode = await postJson(production.baseUrl, '/auth/otp/dev-code', {
+      phone: '+237677123458',
+    });
+    assert.equal(productionCode.json.code, null);
+    assert.equal(production.capturedSms.length, 1);
+    assert.equal(production.capturedSms[0].to, '+237677123458');
   });
 
   it('enforces 60s resend cooldown and max 9 sends per 24-hour limit', async () => {
@@ -491,5 +519,32 @@ describe('OTP Auth Backend (Cameroun + Infobip)', () => {
       .prepare('SELECT sent_ok FROM otp_codes WHERE phone = ?')
       .get('+237656991619') as { sent_ok: number };
     assert.equal(row.sent_ok, 0);
+  });
+
+  it('generates and returns 6-digit autoCode without calling SMS API when otpSmsEnabled is false', async () => {
+    const ctx = await startTestServer({
+      config: {
+        nodeEnv: 'development',
+        otpSmsEnabled: false,
+        devOtpAutoOtp: true,
+      },
+    });
+    cleanups.push(ctx.close);
+
+    const reqRes = await postJson(ctx.baseUrl, '/auth/otp/request', {
+      phone: '+237689112233',
+    });
+    assert.equal(reqRes.status, 200);
+    assert.equal(reqRes.json.success, true);
+    assert.match(String(reqRes.json.autoCode), /^\d{6}$/);
+    assert.equal(ctx.capturedSms.length, 0);
+
+    const verifyRes = await postJson(ctx.baseUrl, '/auth/otp/verify', {
+      phone: '+237689112233',
+      code: reqRes.json.autoCode,
+    });
+    assert.equal(verifyRes.status, 200);
+    assert.equal(verifyRes.json.success, true);
+    assert.equal(typeof verifyRes.json.token, 'string');
   });
 });

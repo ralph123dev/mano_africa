@@ -14,8 +14,10 @@ export interface OtpServiceConfig {
   jwtSecret: string;
   jwtExpiresIn: string;
   nodeEnv?: 'development' | 'test' | 'production';
+  otpSmsEnabled?: boolean;
   devOtpTestPhone?: string;
   devOtpTestCode?: string;
+  devOtpAutoOtp?: boolean;
 }
 
 export interface OtpServiceDeps {
@@ -82,11 +84,14 @@ export function createOtpService({
   config,
   now = () => Date.now(),
 }: OtpServiceDeps) {
+  const isProduction = config.nodeEnv === 'production';
+  const smsEnabled = isProduction ? true : config.otpSmsEnabled ?? true;
+  const isAutoDevOtp = !isProduction && config.devOtpAutoOtp === true;
   const devOtpPhone =
-    config.nodeEnv === 'development' && config.devOtpTestPhone && config.devOtpTestCode
+    !isProduction && config.devOtpTestPhone && config.devOtpTestCode
       ? normalizeCameroonMobile(config.devOtpTestPhone)
       : null;
-  const devOtpCode = devOtpPhone ? config.devOtpTestCode : null;
+  const devOtpCode = !isProduction ? config.devOtpTestCode || null : null;
 
   const findLatestSentStmt = db.prepare<[string], OtpRow>(`
     SELECT * FROM otp_codes
@@ -176,54 +181,66 @@ export function createOtpService({
     WHERE id = ?
   `);
 
-  async function requestOtp(rawPhone: string, ip?: string): Promise<void> {
+  async function requestOtp(
+    rawPhone: string,
+    ip?: string
+  ): Promise<{ autoCode: string | null }> {
     const phone = normalizeCameroonMobile(rawPhone);
     const currentNow = now();
 
     cleanupOldOtps(db, currentNow);
 
-    // 1. Cooldown entre deux demandes pour le même numéro
     const latestSent = findLatestSentStmt.get(phone);
-    if (latestSent) {
-      const elapsedMs = currentNow - latestSent.created_at;
-      const cooldownMs = config.otpResendCooldownSeconds * 1000;
-      if (elapsedMs < cooldownMs) {
-        const retryAfterSeconds = Math.max(1, Math.ceil((cooldownMs - elapsedMs) / 1000));
+
+    // En mode SMS actif (production), on applique cooldown et limite quotidienne
+    if (smsEnabled) {
+      // 1. Cooldown entre deux demandes pour le même numéro
+      if (latestSent) {
+        const elapsedMs = currentNow - latestSent.created_at;
+        const cooldownMs = config.otpResendCooldownSeconds * 1000;
+        if (elapsedMs < cooldownMs) {
+          const retryAfterSeconds = Math.max(1, Math.ceil((cooldownMs - elapsedMs) / 1000));
+          throw new AppError(
+            429,
+            `Veuillez patienter ${retryAfterSeconds}s avant de demander un nouveau code.`,
+            retryAfterSeconds
+          );
+        }
+      }
+
+      // 2. Limite quotidienne (codes max par numéro, protection anti-abus par IP)
+      const dayWindowStart = currentNow - ONE_DAY_MS;
+      const phoneCount = countPhoneDayStmt.get(phone, dayWindowStart)?.count ?? 0;
+      if (phoneCount >= config.otpMaxSendsPerDay) {
         throw new AppError(
           429,
-          `Veuillez patienter ${retryAfterSeconds}s avant de demander un nouveau code.`,
-          retryAfterSeconds
+          `Vous avez atteint la limite de ${config.otpMaxSendsPerDay} codes OTP pour ce numéro. Veuillez attendre quelques temps avant de réessayer.`
         );
       }
-    }
 
-    // 2. Limite quotidienne (3 codes max par numéro, protection anti-abus par IP)
-    const dayWindowStart = currentNow - ONE_DAY_MS;
-    const phoneCount = countPhoneDayStmt.get(phone, dayWindowStart)?.count ?? 0;
-    if (phoneCount >= config.otpMaxSendsPerDay) {
-      throw new AppError(
-        429,
-        `Vous avez atteint la limite de ${config.otpMaxSendsPerDay} codes OTP pour ce numéro. Veuillez attendre quelques temps avant de réessayer.`
-      );
+      const normalizedIp = ip?.trim() || null;
+      if (normalizedIp) {
+        const maxIpSends = Math.max(config.otpMaxSendsPerDay * 4, 12);
+        const ipCount = countIpDayStmt.get(normalizedIp, dayWindowStart)?.count ?? 0;
+        if (ipCount >= maxIpSends) {
+          throw new AppError(
+            429,
+            'Limite de demandes atteinte depuis cette connexion. Veuillez attendre quelques temps avant de réessayer.'
+          );
+        }
+      }
     }
 
     const normalizedIp = ip?.trim() || null;
-    if (normalizedIp) {
-      const maxIpSends = Math.max(config.otpMaxSendsPerDay * 4, 12);
-      const ipCount = countIpDayStmt.get(normalizedIp, dayWindowStart)?.count ?? 0;
-      if (ipCount >= maxIpSends) {
-        throw new AppError(
-          429,
-          'Limite de demandes atteinte depuis cette connexion. Veuillez attendre quelques temps avant de réessayer.'
-        );
-      }
-    }
 
     // 3. Génération sécurisée d'un OTP à 6 chiffres + hash bcrypt
-    const isDevTestPhone = phone === devOtpPhone;
+    const usesFixedDevCode =
+      Boolean(devOtpCode) && (isAutoDevOtp || phone === devOtpPhone);
     let otpCode: string;
-    if (isDevTestPhone && devOtpCode) {
+    if (usesFixedDevCode && devOtpCode) {
       otpCode = devOtpCode;
+    } else if (smsEnabled && isAutoDevOtp) {
+      otpCode = '123456';
     } else {
       do {
         otpCode = crypto.randomInt(0, 1_000_000).toString().padStart(6, '0');
@@ -241,16 +258,23 @@ export function createOtpService({
       return Number(info.lastInsertRowid);
     })();
 
-    if (isDevTestPhone) {
+    // Mode sans API SMS (ou mode auto dev) : aucun appel Infobip, log terminal + retour autoCode
+    if (!smsEnabled || isAutoDevOtp || phone === devOtpPhone) {
       markSentOkStmt.run(recordId);
-      return;
+      if (!isProduction && (!smsEnabled || isAutoDevOtp)) {
+        console.log(`[OTP] Code généré pour ${phone} : ${otpCode}`);
+      }
+      return {
+        autoCode: !isProduction && (!smsEnabled || isAutoDevOtp) ? otpCode : null,
+      };
     }
 
-    // 5. Envoi du SMS via Infobip (jamais de log de l'OTP)
+    // 5. Envoi du SMS via Infobip en production (jamais de log de l'OTP)
     const smsText = `Votre code de vérification est : ${otpCode}. Il expire dans ${ttlMinutes} minutes.`;
     try {
       await sendSms(phone, smsText);
       markSentOkStmt.run(recordId);
+      return { autoCode: null };
     } catch (error) {
       markSendFailedStmt.run(currentNow, recordId);
       throw error;
@@ -320,10 +344,11 @@ export function createOtpService({
   }
 
   async function getDevOtp(rawPhone: string): Promise<string | null> {
-    if (!devOtpPhone || !devOtpCode) return null;
+    const effectiveCode = devOtpCode || (isAutoDevOtp ? '123456' : null);
+    if (!effectiveCode) return null;
 
     const phone = normalizeCameroonMobile(rawPhone);
-    if (phone !== devOtpPhone) return null;
+    if (!isAutoDevOtp && phone !== devOtpPhone) return null;
 
     const currentNow = now();
     cleanupOldOtps(db, currentNow);
@@ -331,12 +356,13 @@ export function createOtpService({
     if (
       !activeOtp ||
       activeOtp.expires_at <= currentNow ||
-      activeOtp.attempts >= config.otpMaxAttempts
+      activeOtp.attempts >= config.otpMaxAttempts ||
+      !(await bcrypt.compare(effectiveCode, activeOtp.otp_hash))
     ) {
       return null;
     }
 
-    return devOtpCode;
+    return effectiveCode;
   }
 
   function serializeUser(user: UserRow): Record<string, unknown> {

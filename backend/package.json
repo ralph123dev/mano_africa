@@ -5,7 +5,7 @@
   "description": "Backend d'authentification OTP SMS via Infobip pour Môna Africa",
   "main": "dist/server.js",
   "scripts": {
-    "dev": "tsx watch src/server.ts",
+    "dev": "NODE_ENV=development OTP_DEV_AUTO_OTP=true tsx watch src/server.ts",
     "build": "tsc",
     "start": "node dist/server.js",
     "typecheck": "tsc --noEmit",

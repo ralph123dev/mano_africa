@@ -2,6 +2,7 @@ import { Asset } from 'expo-asset';
 import { File } from 'expo-file-system';
 import { useEffect, useState } from 'react';
 import {
+    Animated,
     FlatList,
     Image,
     Linking,
@@ -16,6 +17,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import CITY_LIST_ASSET from '../../../villes.txt';
+import { getAuthUser, getUserProfile } from '../../services/authStorage';
 
 const categories = [
   { label: 'Électricité', icon: require('../../assets/icones/flaticon-electricite.png') },
@@ -69,12 +71,34 @@ const providers = [
 ];
 
 export default function HomeTab() {
+  const [greetingName, setGreetingName] = useState('');
   const [query, setQuery] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('Toutes');
   const [selectedCity, setSelectedCity] = useState('Douala');
   const [cities, setCities] = useState<string[]>([]);
   const [cityPickerVisible, setCityPickerVisible] = useState(false);
   const [cityQuery, setCityQuery] = useState('');
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [filterSheetVisible, setFilterSheetVisible] = useState(false);
+  const [selectedProvider, setSelectedProvider] = useState<(typeof providers)[number] | null>(null);
+  const [searchFocusAnimation] = useState(() => new Animated.Value(0));
+
+  useEffect(() => {
+    let active = true;
+
+    const loadGreetingName = async () => {
+      const [profile, user] = await Promise.all([getUserProfile(), getAuthUser()]);
+      const fullName = [profile?.firstName ?? user?.firstName, profile?.lastName ?? user?.lastName]
+        .filter(Boolean)
+        .join(' ');
+      if (active) setGreetingName(fullName);
+    };
+
+    void loadGreetingName();
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -110,6 +134,19 @@ export default function HomeTab() {
     const searchText = `${provider.name} ${provider.category} ${provider.location}`.toLowerCase();
     return matchesCategory && searchText.includes(query.trim().toLowerCase());
   });
+  const searchBorderColor = searchFocusAnimation.interpolate({
+    inputRange: [0, 1],
+    outputRange: ['#D9DEDA', '#105133'],
+  });
+
+  const animateSearchFocus = (focused: boolean) => {
+    setSearchFocused(focused);
+    Animated.timing(searchFocusAnimation, {
+      toValue: focused ? 1 : 0,
+      duration: 180,
+      useNativeDriver: false,
+    }).start();
+  };
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
@@ -130,7 +167,9 @@ export default function HomeTab() {
             />
           </Pressable>
         </View>
-        <Text style={styles.greeting}>Bonjour Aïcha 👋</Text>
+        <Text style={styles.greeting}>
+          {greetingName ? `Bonjour ${greetingName} 👋` : 'Bonjour 👋'}
+        </Text>
       </View>
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -138,17 +177,56 @@ export default function HomeTab() {
         showsVerticalScrollIndicator={false}
       >
         <View style={styles.content}>
-          <View style={styles.searchBox}>
-            <Text style={styles.searchIcon}>⌕</Text>
-            <TextInput
-              accessibilityLabel="Rechercher un service"
-              onChangeText={setQuery}
-              placeholder="Quel service recherchez-vous ?"
-              placeholderTextColor="#858B87"
-              returnKeyType="search"
-              style={styles.searchInput}
-              value={query}
-            />
+          <View style={styles.searchRow}>
+            <Animated.View style={[styles.searchBox, { borderColor: searchBorderColor }]}>
+              <Text style={[styles.searchIcon, searchFocused && styles.searchIconFocused]}>
+                ⌕
+              </Text>
+              <TextInput
+                accessibilityLabel="Rechercher un service"
+                autoCapitalize="none"
+                autoCorrect={false}
+                onBlur={() => animateSearchFocus(false)}
+                onChangeText={setQuery}
+                onFocus={() => animateSearchFocus(true)}
+                onSubmitEditing={({ nativeEvent }) => setQuery(nativeEvent.text.trim())}
+                placeholder="Quel service recherchez-vous ?"
+                placeholderTextColor="#858B87"
+                returnKeyType="search"
+                style={styles.searchInput}
+                value={query}
+              />
+              {query.length > 0 ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Effacer la recherche"
+                  onPress={() => setQuery('')}
+                  hitSlop={10}
+                  style={styles.clearSearchButton}
+                >
+                  <Text style={styles.clearSearchIcon}>×</Text>
+                </Pressable>
+              ) : null}
+            </Animated.View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Filtrer par catégorie"
+              accessibilityState={{ expanded: filterSheetVisible }}
+              onPress={() => setFilterSheetVisible(true)}
+              style={({ pressed }) => [styles.filterButton, pressed && styles.filterButtonPressed]}
+            >
+              <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={styles.filterGlyph}>
+                <View style={styles.filterTrack}>
+                  <View style={[styles.filterThumb, styles.filterThumbTop]} />
+                </View>
+                <View style={styles.filterTrack}>
+                  <View style={[styles.filterThumb, styles.filterThumbMiddle]} />
+                </View>
+                <View style={styles.filterTrack}>
+                  <View style={[styles.filterThumb, styles.filterThumbBottom]} />
+                </View>
+              </View>
+            </Pressable>
           </View>
 
           <View style={styles.serviceModes}>
@@ -198,14 +276,6 @@ export default function HomeTab() {
           </View>
           <Pressable
             accessibilityRole="link"
-            onPress={() => void Linking.openURL('https://www.flaticon.com/fr/auteurs/magnific')}
-          >
-            <Text style={styles.iconAttribution}>
-              Icônes de catégories par Magnific · Flaticon
-            </Text>
-          </Pressable>
-          <Pressable
-            accessibilityRole="link"
             onPress={() => void Linking.openURL('https://www.flaticon.com/fr/auteurs/catalin-fertu')}
           >
             <Text style={styles.iconAttribution}>
@@ -224,7 +294,9 @@ export default function HomeTab() {
             {visibleProviders.map((provider) => (
               <Pressable
                 accessibilityRole="button"
+                accessibilityState={{ expanded: selectedProvider?.initials === provider.initials }}
                 key={provider.initials}
+                onPress={() => setSelectedProvider(provider)}
                 style={styles.providerCard}
               >
                 <View style={[styles.avatar, { backgroundColor: provider.color }]}>
@@ -305,6 +377,105 @@ export default function HomeTab() {
           </View>
         </View>
       </Modal>
+
+      <Modal
+        visible={filterSheetVisible}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setFilterSheetVisible(false)}
+      >
+        <View style={styles.cityModalRoot}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Fermer les filtres"
+            onPress={() => setFilterSheetVisible(false)}
+            style={[StyleSheet.absoluteFill, styles.cityModalScrim]}
+          />
+          <View style={styles.filterSheet}>
+            <View style={styles.sheetHandle} />
+            <Text style={styles.sheetTitle}>Filtrer par catégorie</Text>
+            {categories.map((category) => {
+              const isSelected = selectedCategory === category.label;
+              return (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityState={{ selected: isSelected }}
+                  key={category.label}
+                  onPress={() => {
+                    setSelectedCategory(category.label);
+                    setFilterSheetVisible(false);
+                  }}
+                  style={[styles.filterOption, isSelected && styles.filterOptionSelected]}
+                >
+                  <Text
+                    style={[
+                      styles.filterOptionText,
+                      isSelected && styles.filterOptionTextSelected,
+                    ]}
+                  >
+                    {category.label}
+                  </Text>
+                  {isSelected ? <Text style={styles.filterCheck}>✓</Text> : null}
+                </Pressable>
+              );
+            })}
+          </View>
+        </View>
+      </Modal>
+
+      <Modal
+        visible={selectedProvider !== null}
+        transparent
+        animationType="slide"
+        onRequestClose={() => setSelectedProvider(null)}
+      >
+        <View style={styles.cityModalRoot}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Fermer le profil du prestataire"
+            onPress={() => setSelectedProvider(null)}
+            style={[StyleSheet.absoluteFill, styles.cityModalScrim]}
+          />
+          {selectedProvider ? (
+            <View style={styles.providerSheet}>
+              <View style={styles.sheetHandle} />
+              <View style={styles.providerSheetHeader}>
+                <View
+                  style={[
+                    styles.providerSheetAvatar,
+                    { backgroundColor: selectedProvider.color },
+                  ]}
+                >
+                  <Text style={styles.providerSheetInitials}>{selectedProvider.initials}</Text>
+                </View>
+                <View style={styles.providerSheetIdentity}>
+                  <Text style={styles.providerSheetName}>{selectedProvider.name}</Text>
+                  <Text style={styles.providerSheetCategory}>{selectedProvider.category}</Text>
+                </View>
+              </View>
+              <View style={styles.providerSheetDivider} />
+              <View style={styles.providerSheetFacts}>
+                <View style={styles.providerSheetFact}>
+                  <Text style={styles.providerSheetLabel}>À proximité</Text>
+                  <Text style={styles.providerSheetValue}>
+                    {selectedProvider.location} · {selectedProvider.distance}
+                  </Text>
+                </View>
+                <View style={styles.providerSheetFact}>
+                  <Text style={styles.providerSheetLabel}>Note moyenne</Text>
+                  <Text style={styles.providerSheetValue}>
+                    <Text style={styles.stars}>★★★★★ </Text>
+                    {selectedProvider.rating}
+                  </Text>
+                </View>
+              </View>
+              <Text style={styles.providerSheetJobs}>
+                {selectedProvider.jobs} · {selectedProvider.badge}
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -363,26 +534,91 @@ const styles = StyleSheet.create({
     paddingHorizontal: 10,
     paddingTop: 16,
   },
-  searchBox: {
-    height: 48,
+  searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    borderWidth: 1,
+    gap: 10,
+  },
+  searchBox: {
+    height: 50,
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1.5,
     borderColor: '#D9DEDA',
     borderRadius: 16,
-    paddingHorizontal: 12,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 14,
+    shadowColor: '#10251A',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 2,
   },
   searchIcon: {
-    marginRight: 8,
-    color: '#527568',
+    marginRight: 10,
+    color: '#777F79',
     fontSize: 24,
     lineHeight: 28,
+  },
+  searchIconFocused: {
+    color: '#105133',
   },
   searchInput: {
     flex: 1,
     color: '#202923',
-    fontSize: 14,
+    fontSize: 15,
     paddingVertical: 0,
+  },
+  clearSearchButton: {
+    width: 26,
+    height: 30,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 4,
+  },
+  clearSearchIcon: {
+    color: '#858B87',
+    fontSize: 23,
+    lineHeight: 26,
+  },
+  filterButton: {
+    width: 50,
+    height: 50,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 16,
+    backgroundColor: '#105133',
+  },
+  filterButtonPressed: {
+    backgroundColor: '#0B3B24',
+    opacity: 0.9,
+  },
+  filterGlyph: {
+    width: 20,
+    gap: 4,
+  },
+  filterTrack: {
+    height: 2,
+    borderRadius: 1,
+    backgroundColor: 'rgba(255,255,255,0.65)',
+  },
+  filterThumb: {
+    position: 'absolute',
+    top: -2,
+    width: 6,
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#FFFFFF',
+  },
+  filterThumbTop: {
+    left: 4,
+  },
+  filterThumbMiddle: {
+    left: 12,
+  },
+  filterThumbBottom: {
+    left: 7,
   },
   serviceModes: {
     flexDirection: 'row',
@@ -582,6 +818,114 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 10,
     paddingBottom: 24,
+  },
+  filterSheet: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 28,
+  },
+  filterOption: {
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#E4E9E6',
+    paddingHorizontal: 8,
+  },
+  filterOptionSelected: {
+    backgroundColor: '#F1F7F3',
+  },
+  filterOptionText: {
+    color: '#29342D',
+    fontSize: 14,
+  },
+  filterOptionTextSelected: {
+    color: '#105133',
+    fontWeight: '700',
+  },
+  filterCheck: {
+    color: '#105133',
+    fontSize: 17,
+    fontWeight: '700',
+  },
+  providerSheet: {
+    maxHeight: '55%',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 20,
+    paddingTop: 10,
+    paddingBottom: 30,
+    shadowColor: '#10251A',
+    shadowOffset: { width: 0, height: -8 },
+    shadowOpacity: 0.14,
+    shadowRadius: 18,
+    elevation: 22,
+  },
+  providerSheetHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 14,
+  },
+  providerSheetAvatar: {
+    width: 58,
+    height: 58,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 16,
+  },
+  providerSheetInitials: {
+    color: '#FFFFFF',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+  providerSheetIdentity: {
+    flex: 1,
+    minWidth: 0,
+  },
+  providerSheetName: {
+    color: '#202923',
+    fontSize: 19,
+    fontWeight: '700',
+  },
+  providerSheetCategory: {
+    marginTop: 4,
+    color: '#527568',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  providerSheetDivider: {
+    height: StyleSheet.hairlineWidth,
+    marginTop: 20,
+    marginBottom: 16,
+    backgroundColor: '#E4E9E6',
+  },
+  providerSheetFacts: {
+    flexDirection: 'row',
+    gap: 14,
+  },
+  providerSheetFact: {
+    flex: 1,
+  },
+  providerSheetLabel: {
+    color: '#68756E',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+  providerSheetValue: {
+    marginTop: 5,
+    color: '#202923',
+    fontSize: 13,
+    fontWeight: '600',
+  },
+  providerSheetJobs: {
+    marginTop: 17,
+    color: '#68756E',
+    fontSize: 12,
   },
   sheetHandle: {
     width: 38,

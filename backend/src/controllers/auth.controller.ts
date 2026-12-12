@@ -1,7 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
 
 export interface OtpService {
-  requestOtp(rawPhone: string, ip?: string): Promise<void>;
+  requestOtp(rawPhone: string, ip?: string): Promise<{ autoCode: string | null }>;
   getDevOtp(rawPhone: string): Promise<string | null>;
   verifyOtp(
     rawPhone: string,
@@ -32,11 +32,12 @@ export function createAuthController(otpService: OtpService) {
   async function requestOtp(req: Request, res: Response, next: NextFunction): Promise<void> {
     try {
       const { phone } = req.body as { phone: string };
-      await otpService.requestOtp(phone, req.ip);
+      const { autoCode } = await otpService.requestOtp(phone, req.ip);
 
       res.status(200).json({
         success: true,
         message: 'Si le numéro est valide, un code a été envoyé.',
+        ...(autoCode ? { autoCode } : {}),
       });
     } catch (error) {
       next(error);

@@ -22,8 +22,10 @@ export interface AppConfig {
   jwtSecret: string;
   jwtExpiresIn: string;
   nodeEnv?: 'development' | 'test' | 'production';
+  otpSmsEnabled?: boolean;
   devOtpTestPhone?: string;
   devOtpTestCode?: string;
+  devOtpAutoOtp?: boolean;
 }
 
 export interface CreateAppOptions {
@@ -78,8 +80,10 @@ export function createApp({
       jwtSecret: config.jwtSecret,
       jwtExpiresIn: config.jwtExpiresIn,
       nodeEnv: config.nodeEnv,
+      otpSmsEnabled: config.otpSmsEnabled,
       devOtpTestPhone: config.devOtpTestPhone,
       devOtpTestCode: config.devOtpTestCode,
+      devOtpAutoOtp: config.devOtpAutoOtp,
     },
     now,
   });
